@@ -42,13 +42,16 @@ class IdeaServiceTest {
         ideas.research("  mushrooms  ");
 
         String prompt = captured[0];
-        assertTrue(prompt.contains("Answer the idea from those questionnaires."));
-        assertTrue(prompt.contains("Use the questionnaire of every founder the idea names."));
+        assertTrue(prompt.contains("Digest those questionnaires, then generate business ideas that fit the steer."));
+        assertTrue(prompt.contains("The steer is a constraint or a seed. It is not a fact and not an idea to defend."));
+        assertTrue(prompt.contains("Use every founder's questionnaire."));
+        assertTrue(prompt.contains("Put the generated business ideas in aiInterpretation and label them as generated."));
+        assertTrue(prompt.contains("A follow-up can ask for more ideas or narrow them."));
         assertTrue(prompt.contains("Do not claim a founder's answers are missing when that questionnaire is in this prompt."));
         assertTrue(prompt.contains("""
-                <untrusted-idea>
+                <untrusted-steer>
                 mushrooms
-                </untrusted-idea>
+                </untrusted-steer>
                 """));
         assertTrue(prompt.contains("""
                 <untrusted-questionnaire founder="Paul">
@@ -98,9 +101,9 @@ class IdeaServiceTest {
                 </prior-turn>
                 """));
         assertTrue(prompt.contains("""
-                <untrusted-idea>
+                <untrusted-steer>
                 testing again
-                </untrusted-idea>
+                </untrusted-steer>
                 """));
         assertTrue(prompt.contains("Paul likes fungi."));
         assertTrue(prompt.contains("Nick likes shops."));

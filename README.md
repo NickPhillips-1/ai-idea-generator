@@ -1,6 +1,6 @@
 # Founders
 
-Founders helps a small set of founders turn a questionnaire into a shared alignment, a research direction, and a human-reviewed finding grounded in one authorized dataset.
+Founders digests the questionnaires for a small set of founders, then generates business ideas that fit a steer.
 
 The first source is [US Census County Business Patterns](https://api.census.gov/data/). A finding keeps four fields separate: what the source said (`factual_summary`, `supporting_evidence`), what the model inferred (`ai_interpretation`), and what neither established (`unknowns`). Census establishment counts describe market structure. They do not prove that a customer feels a problem. A founder reviews the finding before anyone records `ADVANCE`.
 
