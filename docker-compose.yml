@@ -29,6 +29,8 @@ services:
       QUESTIONNAIRES_DIR: /questionaires
     volumes:
       - ./questionaires:/questionaires:ro
+    ports:
+      - "8081:8080"
     depends_on:
       postgres:
         condition: service_healthy
@@ -58,7 +60,7 @@ services:
         install_binding "@rolldown/binding-linux-$${cpu}-musl@1.2.16" "node_modules/@rolldown/binding-linux-$${cpu}-musl"
         install_binding "@oxc-parser/binding-linux-$${cpu}-musl@0.156.0" "node_modules/@oxc-parser/binding-linux-$${cpu}-musl"
         install_binding "lightningcss-linux-$${cpu}-musl@1.33.0" "node_modules/lightningcss-linux-$${cpu}-musl"
-        npx ng serve --host 0.0.0.0 --port 4200 --poll 2000
+        npx ng serve --host 0.0.0.0 --port 4201 --poll 2000
     volumes:
       - ./frontend:/app
       - ./questionaires:/app/public/questionaires:ro

@@ -37,6 +37,7 @@ describe('DashboardPage', () => {
   let openIdea: (id: string) => Observable<Schemas['IdeaReading']>;
   let removeIdea: (id: string) => Observable<void>;
   const prompts: string[] = [];
+  const sentModels: Array<string | undefined> = [];
   const continued: string[] = [];
   const removed: string[] = [];
   const reading = chat('Test');
@@ -72,14 +73,34 @@ describe('DashboardPage', () => {
             ideas: () => listIdeas(),
             idea: (id: string) => openIdea(id),
             deleteIdea: (id: string) => removeIdea(id),
-            researchIdea: (prompt: string) => research(prompt),
-            continueIdea: (id: string, prompt: string) => continueChat(id, prompt),
-            model: () => of({ model: 'gpt-5-mini' }),
+            researchIdea: (prompt: string, model?: string) => {
+              sentModels.push(model);
+              return research(prompt);
+            },
+            continueIdea: (id: string, prompt: string, model?: string) => {
+              sentModels.push(model);
+              return continueChat(id, prompt);
+            },
+            model: () =>
+              of({
+                model: 'gpt-6.2-astra',
+                models: [
+                  'gpt-6.2-astra',
+                  'gpt-6.2-sol',
+                  'gpt-6.1-sol',
+                  'gpt-6.1-terra',
+                  'gpt-6-astra',
+                  'gpt-6-sol',
+                  'gpt-6-luna',
+                  'gpt-5.6-sol',
+                ],
+              }),
           },
         },
       ],
     }).compileComponents();
     prompts.length = 0;
+    sentModels.length = 0;
     localStorage.setItem('founders-theme', 'light');
     localStorage.removeItem('founders-sidebar-width');
     fixture = TestBed.createComponent(DashboardPage);
@@ -93,8 +114,105 @@ describe('DashboardPage', () => {
   });
 
   it('shows the model in the composer', () => {
-    const label = fixture.nativeElement.querySelector('.model') as HTMLElement;
-    expect(label.textContent?.replace(/\s+/g, ' ').trim()).toBe('Model gpt-5-mini');
+    const select = fixture.nativeElement.querySelector('select.model') as HTMLSelectElement;
+    expect(select.getAttribute('aria-label')).toBe('Model');
+    expect(select.value).toBe('gpt-6.2-astra');
+    expect([...select.options].map((option) => option.textContent?.trim())).toEqual([
+      'GPT-6.2 Astra',
+      'GPT-6.2 Sol',
+      'GPT-6.1 Sol',
+      'GPT-6.1 Terra',
+      'GPT-6 Astra',
+      'GPT-6 Sol',
+      'GPT-6 Luna',
+      'GPT-5.6 Sol',
+    ]);
+  });
+
+  it('keeps a model change in the composer until the next send', () => {
+    const root = fixture.nativeElement as HTMLElement;
+    const select = root.querySelector('select.model') as HTMLSelectElement;
+    select.value = 'gpt-6.2-sol';
+    select.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+
+    expect(prompts).toEqual([]);
+    expect(sentModels).toEqual([]);
+
+    const field = root.querySelector('textarea') as HTMLTextAreaElement;
+    field.value = 'hey test';
+    field.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    (root.querySelector('[aria-label="Send"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    expect(prompts).toEqual(['hey test']);
+    expect(sentModels).toEqual(['gpt-6.2-sol']);
+  });
+
+  it('sends a follow-up with a different model and keeps both labels', () => {
+    research = (prompt: string) =>
+      of({
+        ...chat(prompt, 'First reading.', 'chat-1'),
+        turns: [{ ...turn(prompt, 'First reading.'), model: 'gpt-6.2-astra' }],
+      });
+    continueChat = (id: string, prompt: string) =>
+      of({
+        id,
+        prompt: 'hey test',
+        createdAt: '2026-11-23T18:00:00Z',
+        turns: [
+          { ...turn('hey test', 'First reading.'), model: 'gpt-6.2-astra' },
+          { ...turn(prompt, 'Second reading.'), model: 'gpt-6.2-sol' },
+        ],
+      });
+
+    const root = fixture.nativeElement as HTMLElement;
+    const field = () => root.querySelector('textarea') as HTMLTextAreaElement;
+    const select = () => root.querySelector('select.model') as HTMLSelectElement;
+    const send = () => root.querySelector('[aria-label="Send"]') as HTMLButtonElement;
+    const labels = () =>
+      [...root.querySelectorAll('.turn-model')].map((node) =>
+        node.textContent?.replace(/\s+/g, ' ').trim(),
+      );
+
+    field().value = 'hey test';
+    field().dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    send().click();
+    fixture.detectChanges();
+
+    select().value = 'gpt-6.2-sol';
+    select().dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    field().value = 'testing again';
+    field().dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    send().click();
+    fixture.detectChanges();
+
+    expect(sentModels).toEqual(['gpt-6.2-astra', 'gpt-6.2-sol']);
+    expect(labels()).toEqual(['Model GPT-6.2 Astra', 'Model GPT-6.2 Sol']);
+    expect(root.querySelector('.reading h2')?.textContent?.trim()).toBe('Factual summary');
+    expect(select().value).toBe('gpt-6.2-sol');
+  });
+
+  it('omits a blank model from the send', () => {
+    const page = fixture.componentInstance as unknown as {
+      model: { set: (value: string) => void };
+    };
+    page.model.set('');
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+    const field = root.querySelector('textarea') as HTMLTextAreaElement;
+    field.value = 'Test';
+    field.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    (root.querySelector('[aria-label="Send"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    expect(sentModels).toEqual([undefined]);
   });
 
   it('rotates example ideas while the search is empty', () => {

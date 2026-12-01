@@ -7,6 +7,17 @@ import { FindingReview } from '../findings/finding-review';
 
 const NARROW_SCREEN = '(max-width: 48rem)';
 
+const MODEL_LABELS: Record<string, string> = {
+  'gpt-6.2-astra': 'GPT-6.2 Astra',
+  'gpt-6.2-sol': 'GPT-6.2 Sol',
+  'gpt-6.1-sol': 'GPT-6.1 Sol',
+  'gpt-6.1-terra': 'GPT-6.1 Terra',
+  'gpt-6-astra': 'GPT-6 Astra',
+  'gpt-6-sol': 'GPT-6 Sol',
+  'gpt-6-luna': 'GPT-6 Luna',
+  'gpt-5.6-sol': 'GPT-5.6 Sol',
+};
+
 @Component({
   selector: 'app-dashboard-page',
   imports: [FindingReview],
@@ -47,6 +58,7 @@ export class DashboardPage implements OnInit {
   protected readonly pendingDelete = signal<Schemas['IdeaChatSummary'] | null>(null);
   protected readonly openChatId = signal<string | null>(null);
   protected readonly model = signal('');
+  protected readonly models = signal<string[]>([]);
   protected readonly sendError = signal('');
   protected readonly searchMaxLength = 1000;
   protected readonly draft = signal('');
@@ -153,7 +165,14 @@ export class DashboardPage implements OnInit {
     this.loadQuestionnaires();
     this.loadChats();
     this.lab.model().subscribe({
-      next: (body) => this.model.set(body.model ?? ''),
+      next: (body) => {
+        const models = body.models ?? [];
+        this.models.set(models);
+        const current = this.model();
+        if (!current || (models.length > 0 && !models.includes(current))) {
+          this.model.set(body.model ?? '');
+        }
+      },
     });
     this.sessions.current().subscribe({
       next: (value) => this.session.set(value),
@@ -381,6 +400,18 @@ export class DashboardPage implements OnInit {
     }
   }
 
+  protected modelLabel(id: string | undefined): string {
+    if (!id) {
+      return '';
+    }
+    return MODEL_LABELS[id] ?? id;
+  }
+
+  protected selectModel(event: Event): void {
+    const value = (event.target as HTMLSelectElement).value;
+    this.model.set(value);
+  }
+
   protected send(): void {
     const prompt = this.draft().trim();
     const key = this.viewKey();
@@ -388,6 +419,7 @@ export class DashboardPage implements OnInit {
       return;
     }
     const chatId = this.openChatId();
+    const model = this.model().trim();
     this.statusIndex.set(0);
     this.stickToLatest = true;
     this.sendError.set('');
@@ -399,7 +431,9 @@ export class DashboardPage implements OnInit {
       field.value = '';
       field.style.height = 'auto';
     }
-    const request = chatId ? this.lab.continueIdea(chatId, prompt) : this.lab.researchIdea(prompt);
+    const request = chatId
+      ? this.lab.continueIdea(chatId, prompt, model || undefined)
+      : this.lab.researchIdea(prompt, model || undefined);
     request.subscribe({
       next: (reading) => {
         this.clearFlight(key);

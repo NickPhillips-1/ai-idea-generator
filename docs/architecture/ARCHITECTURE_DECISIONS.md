@@ -83,6 +83,8 @@ Related documents:
 
 **Consequence.** The classpath, once it exists, uses a stable 2.0.2 line rather than a release candidate. The Angular app never receives `AI_API_KEY`. Adding a second provider means a new `AIProvider` implementation on the server. That work waits until a second provider is required.
 
+**Amendment (1 December 2026).** The process default remains `AI_MODEL`. Idea chat may override that default with an id from a closed server allowlist (`gpt-6.2-astra`, `gpt-6.2-sol`, `gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6-astra`, `gpt-6-sol`, `gpt-6-luna`, `gpt-5.6-sol`). When `AI_MODEL` is blank or outside that list, idea chat uses `gpt-6.2-astra`. Census research and alignment keep the two-argument `generateStructuredResponse(prompt, type)`, which uses the process default (`gpt-5-mini` when `AI_MODEL` is blank). There is still one OpenAI implementation. The key stays on the server. `GET /api/v1/model` returns the idea-chat default and the allowlist. The Angular build does not embed either.
+
 ## ADR 6. PostgreSQL, Flyway, UUID primary keys, and optimistic locking
 
 **Date:** 11 November 2026

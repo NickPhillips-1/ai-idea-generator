@@ -29,15 +29,23 @@ export class LabApi {
     return this.http.delete<void>(`/api/v1/ideas/${id}`);
   }
 
-  researchIdea(prompt: string): Observable<Schemas['IdeaReading']> {
-    return this.http.post<Schemas['IdeaReading']>('/api/v1/ideas', { prompt });
+  researchIdea(prompt: string, model?: string): Observable<Schemas['IdeaReading']> {
+    return this.http.post<Schemas['IdeaReading']>('/api/v1/ideas', this.ideaBody(prompt, model));
   }
 
-  continueIdea(id: string, prompt: string): Observable<Schemas['IdeaReading']> {
-    return this.http.post<Schemas['IdeaReading']>(`/api/v1/ideas/${id}/turns`, { prompt });
+  continueIdea(id: string, prompt: string, model?: string): Observable<Schemas['IdeaReading']> {
+    return this.http.post<Schemas['IdeaReading']>(`/api/v1/ideas/${id}/turns`, this.ideaBody(prompt, model));
   }
 
   model(): Observable<Schemas['ModelResponse']> {
     return this.http.get<Schemas['ModelResponse']>('/api/v1/model');
+  }
+
+  private ideaBody(prompt: string, model?: string): { prompt: string; model?: string } {
+    const picked = model?.trim();
+    if (!picked) {
+      return { prompt };
+    }
+    return { prompt, model: picked };
   }
 }

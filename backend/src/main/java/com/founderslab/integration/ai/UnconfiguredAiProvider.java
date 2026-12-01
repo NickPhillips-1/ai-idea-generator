@@ -19,6 +19,11 @@ public class UnconfiguredAiProvider implements AIProvider {
         throw new IllegalStateException("AI_API_KEY is not configured.");
     }
 
+    @Override
+    public <T> T generateStructuredResponse(String prompt, Class<T> responseType, String model) {
+        throw new IllegalStateException("AI_API_KEY is not configured.");
+    }
+
     public static final class MissingKey implements Condition {
 
         @Override

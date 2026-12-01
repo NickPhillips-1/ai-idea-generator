@@ -362,6 +362,7 @@ export interface components {
         };
         IdeaRequest: {
             prompt?: string;
+            model?: string;
         };
         IdeaReading: {
             /** Format: uuid */
@@ -379,6 +380,7 @@ export interface components {
             supportingEvidence?: string;
             aiInterpretation?: string;
             unknowns?: string;
+            model?: string;
         };
         CreateDirectionRequest: {
             /** Format: uuid */
@@ -477,6 +479,7 @@ export interface components {
         };
         ModelResponse: {
             model?: string;
+            models?: string[];
         };
         IdeaChatPage: {
             items?: components["schemas"]["IdeaChatSummary"][];
