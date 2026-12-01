@@ -16,23 +16,39 @@ import org.springframework.stereotype.Component;
 public class OpenAiProvider implements AIProvider {
 
     private final ChatClient chatClient;
+    private final OpenAiChatOptions defaults;
 
     public OpenAiProvider(
             @Value("${AI_API_KEY}") String apiKey,
             @Value("${AI_MODEL:}") String model
     ) {
+        this.defaults = OpenAiChatOptions.builder()
+                .apiKey(apiKey)
+                .model(ModelName.resolve(model))
+                .build();
         OpenAiChatModel chatModel = OpenAiChatModel.builder()
-                .options(OpenAiChatOptions.builder()
-                        .apiKey(apiKey)
-                        .model(ModelName.resolve(model))
-                        .build())
+                .options(defaults)
                 .build();
         this.chatClient = ChatClient.create(chatModel);
     }
 
     @Override
     public <T> T generateStructuredResponse(String prompt, Class<T> responseType) {
-        return chatClient.prompt().user(prompt).call().entity(responseType);
+        return generateStructuredResponse(prompt, responseType, null);
+    }
+
+    @Override
+    public <T> T generateStructuredResponse(String prompt, Class<T> responseType, String model) {
+        return chatClient.prompt()
+                .options(requestOptions(defaults, model))
+                .user(prompt)
+                .call()
+                .entity(responseType);
+    }
+
+    static OpenAiChatOptions.Builder requestOptions(OpenAiChatOptions defaults, String model) {
+        String resolved = model == null || model.isBlank() ? defaults.getModel() : model;
+        return defaults.mutate().model(resolved);
     }
 
     public static final class Configured implements Condition {

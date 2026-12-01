@@ -1,269 +1,203 @@
 # Research pipeline
 
-This document specifies the founder research pipeline. It is a design. The pipeline is not implemented. This repository has no `AIProvider`, no Census adapter, no research job worker, no research tables, and no Angular research screen. Names below are the contract for later code. They are not classes or rows that exist today.
+This document describes the research job in the current tree. The class names and routes below are the ones the code uses.
 
 Related documents:
 
 - [DATABASE_DESIGN.md](../architecture/DATABASE_DESIGN.md) — tables the pipeline reads and writes
 - [ARCHITECTURE_DECISIONS.md](../architecture/ARCHITECTURE_DECISIONS.md) — stack and boundary decisions this pipeline depends on
 - [API_CONTRACTS.md](../api/API_CONTRACTS.md) — HTTP shapes for the endpoints named here
-- [EVALUATION_CRITERIA.md](EVALUATION_CRITERIA.md) — how a finding is judged once a human reviews it
-- [IMPLEMENTATION_PLAN.md](../development/IMPLEMENTATION_PLAN.md) — when this pipeline is scheduled to be built
+- [EVALUATION_CRITERIA.md](EVALUATION_CRITERIA.md) — the evidence bar for a finding a founder reviews
+- [IMPLEMENTATION_PLAN.md](../development/IMPLEMENTATION_PLAN.md) — later product work
 
-The audit of the empty tree is in [CURRENT_STATE.md](../architecture/CURRENT_STATE.md).
+[CURRENT_STATE.md](../architecture/CURRENT_STATE.md) is the empty-repo audit from 11 November 2026. Use this file and the code for the live job.
 
 ## Why a pipeline exists
 
-A founder needs a record that separates three things: a published dataset, a model’s reading of that dataset, and a human decision to treat the reading as evidence. County Business Patterns can describe how many establishments a NAICS query returns. A model can summarize that payload. A person decides whether the summary is strong enough to ADVANCE. The pipeline exists so those three steps cannot collapse into one unsourced paragraph.
-
-Each control below exists to keep that separation intact under retries, double-clicks, concurrent workers, hostile text, and metered API calls.
+A founder needs a record that separates three things: a published dataset, a model's reading of that dataset, and a human decision to treat the reading as evidence. County Business Patterns can describe how many establishments a NAICS query returns. A model can summarize that payload. A person decides whether the summary is strong enough to ADVANCE. The pipeline exists so those three steps cannot collapse into one unsourced paragraph.
 
 ## One provider
 
-The model boundary is one interface:
+The model boundary is `AIProvider`.
 
-`AIProvider.generateStructuredResponse(String prompt, Class<T> responseType)`
+Census research and alignment call `generateStructuredResponse(String prompt, Class<T> responseType)`. That call uses the model stored from `AI_MODEL` when the provider starts. A blank value resolves to `gpt-5-mini`.
 
-The caller passes the full prompt and the response type it expects. The method returns an object of that type. There is no second model client, chat method, or tool-calling entry point in this pipeline. One method means every call site can be wrapped with the same validation, usage capture, timeout, and secret handling. A later feature that needs a model uses this method so it cannot skip those controls.
+Idea chat calls `generateStructuredResponse(String prompt, Class<T> responseType, String model)`. A null model uses `AI_MODEL` when that id is in `ChatModels.CATALOG`, and otherwise `gpt-6.2-astra`. Any other id must be one of `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6-astra`, `gpt-6-sol`, `gpt-6-luna`, or `gpt-5.6-sol`. `GET /api/v1/model` returns `model` and `models`. `POST /api/v1/ideas` and `POST /api/v1/ideas/{id}/turns` accept an optional `model`.
 
-The specified library is Spring AI 2.0.2. Spring AI 2.1 release candidates are outside this contract. The pipeline is pinned to the 2.0.2 release so structured responses target a shipped API during implementation, and so a release candidate cannot move the method’s behavior under an unreleased version.
+`OpenAiProvider` is the OpenAI client when `AI_API_KEY` is set and fixtures are off. `FixtureAiProvider` is the primary bean when `FOUNDERSLAB_E2E_FIXTURES=true`. `UnconfiguredAiProvider` is used when the key is blank and fixtures are off, and it throws. There is no live model catalog and no tool-calling entry point.
 
-The server reads `AI_API_KEY` and `AI_MODEL` from the environment. The key selects the provider account. The model id is configuration so changing models does not require a code change and does not put the id in the Angular build. The browser receives that name from `GET /api/v1/model`. It never receives the provider client, the key, or a proxy that would let page script call the model directly. That split exists because a key in Angular can be read by anyone who loads the app, and a browser-side model call would bypass job accounting, the source catalog, and validation.
+`backend/pom.xml` depends on Spring AI 2.0.2.
+
+The server reads `AI_API_KEY` and `AI_MODEL` from the environment. The model endpoint does not return the key. The Angular build does not contain the key.
 
 ## One adapter
 
-The only research adapter in this design is `CensusCountyBusinessPatternsAdapter`. It calls `https://api.census.gov/data/` for County Business Patterns. The server reads `CENSUS_API_KEY` from the environment.
+`ResearchWorker` calls `ResearchSourceAdapter`. `CensusCountyBusinessPatternsAdapter` is the production implementation of that interface. It reads `CENSUS_API_KEY` and calls a URL under `https://api.census.gov/`. `FixtureCensusAdapter` is the primary bean when `founderslab.e2e.fixtures` is true. That bean returns a fixed payload and does not call Census.
 
-The adapter returns establishment counts and the related fields County Business Patterns publishes for a NAICS query. That is the whole success payload. Interviews, prices, and proof that a customer has a problem are outside what this dataset publishes. The pipeline writes that limit into `research_finding.unknowns` on every finding, in application code, including when the model text already contains an unknowns section. The write is server-side so the limit is still present when the model omits it. The limit is stored on the finding so a later reader sees the gap next to the evidence, and so a census count is recorded as market structure.
+The production adapter returns the Census body, a public URL with the key omitted, and the SHA-256 hash of the body. The key is added only to the URI that is fetched. Interviews, prices, and proof of a customer problem are outside that payload.
 
-A second adapter is out of scope until this Census path has been used for real. The first path has to be exercised against recorded fixtures, then against live Census by a person, before another source is added. A second adapter before that would add another key, another payload shape, and another way to skip the catalog.
+On a successful attempt, `ResearchWorker` appends `ResearchSourceAdapter.CENSUS_LIMIT` to `unknowns` when the model text does not already contain that sentence.
+
+The migration seeds one catalog row, US Census County Business Patterns. No second production adapter is registered.
 
 ## Approved catalog
 
-The Census source is a row in `approved_research_source`. The worker may call only that catalog. The allowlist is the control that makes “which sources exist” a data decision checked on the server. A prompt, a direction description, or a client-supplied URL cannot add a fetch.
+The seed row is `approved_research_source` id `00000000-0000-0000-0000-000000000002`, type `CENSUS_COUNTY_BUSINESS_PATTERNS`, base URL `https://api.census.gov/data/`.
 
-Scraping is outside the worker. Scraping would accept arbitrary pages, with no published schema, no stable query, and no catalog review. The Census adapter calls the Census API for the approved row. It does not browse the web.
+Admission checks that the posted id exists. It does not check `source_type`. The worker loads `base_url` for the job's source id. The production adapter rejects a base URL that does not start with `https://api.census.gov/`.
 
-Column-level schema for the catalog, jobs, sources, and findings belongs in [DATABASE_DESIGN.md](../architecture/DATABASE_DESIGN.md). This document names the fields the pipeline requires.
+`ResearchService.start` stores this source config on every new job:
+
+`{"year":"2022","naics":"31-33","state":"06"}`
+
+Year, NAICS, and state come from that config. The request body does not carry them.
+
+The worker passes the catalog base URL and those three fields to the adapter. It does not fetch a URL taken from founder text or from the model.
 
 ## Job statuses
 
 | Status | Meaning | Why it exists |
 | --- | --- | --- |
-| `PENDING` | The job is stored and has not been claimed | The HTTP request can end before any Census or model call |
-| `RUNNING` | A worker claimed this attempt | Other workers leave the row alone, and a second key for the direction conflicts |
-| `SUCCEEDED` | A validated finding was inserted and usage was stored | The client can load findings for the direction |
-| `FAILED` | The attempt ended in error and the retry limit is exhausted, or the attempt failed in a way the job records as terminal | The founder sees a recorded failure, and the worker stops spending calls on it |
-| `CANCELLED` | Cancellation was recorded | A job still waiting is not claimed, and a result from a cancelled attempt is not published |
+| `PENDING` | The job is stored and has not been claimed, or a failed attempt returned it here | The HTTP request can end before any Census or model call, and a retry can be claimed again |
+| `RUNNING` | A worker claimed this attempt and incremented `attempt_count` | Other claims select `PENDING` only |
+| `SUCCEEDED` | A validated finding was inserted | The client can load findings for the direction |
+| `FAILED` | `attempt_count` was already 3 or more when `execute` failed | The founder sees a recorded failure, and the worker stops claiming it |
+| `CANCELLED` | Allowed by the `research_job` check constraint | No controller or worker writes this status |
 
-`FAILED` and `CANCELLED` stay distinct. An outage and a founder stop are different facts. A cancelled job is not retried as a transient error. A failed job is not reported as a cancellation.
+`FAILED` and `CANCELLED` are different values. A failed attempt writes `FAILED` or `PENDING`. `claim` selects `PENDING` only, so a `CANCELLED` row stays unclaimed. `RetryTableTest` covers that skip.
 
 ## Flow
 
-### 1. The founder starts research in Angular
+### 1. What the browser does
 
-The founder acts on a direction in the Angular app. The browser’s only job is to ask the server to enqueue work and, later, to display status and findings. Angular does not call Census, does not call the model, and does not hold `CENSUS_API_KEY` or `AI_API_KEY`. Keeping the start action in the app, and the work on the server, is what makes the catalog, the cost cap, and the source row enforceable.
+The dashboard does not start this job. `LabApi` can GET `/api/v1/research-jobs/{id}` and GET `/api/v1/directions/{id}/findings`. It has no method for `POST /api/v1/directions/{id}/research`.
 
-### 2. The browser posts the job
+`pollJob` in `frontend/src/app/core/research/poll-job.ts` polls that job GET every 2 seconds. `shouldPoll` is true only for `PENDING` and `RUNNING`. No feature calls `pollJob`.
 
-Angular sends:
+On startup the dashboard reads `founderslab.directionId` from session storage. When the key is present it loads findings once. No feature calls `setDirectionId`.
 
-`POST /api/v1/directions/{id}/research`
+Idea chat is a separate call. The dashboard posts `/api/v1/ideas` and `/api/v1/ideas/{id}/turns` and waits on that response. Those routes do not insert a `research_job`.
 
-The request carries:
+The browser does not receive `CENSUS_API_KEY` or `AI_API_KEY`.
 
-- `Idempotency-Key`
-- `approvedResearchSourceId`
-- the session cookie
-- `X-XSRF-TOKEN`
+### 2. The server accepts the job
 
-The session cookie is the HttpOnly session. It identifies the founder. `X-XSRF-TOKEN` echoes the `XSRF-TOKEN` cookie. The POST changes server state and can spend Census quota and model budget, so a cross-site page that can trigger a cookie-bearing request must still fail the CSRF check. The browser can attach the session cookie without script reading it. Script in the Angular origin can read the CSRF cookie and set the header. A foreign origin can do the first and not the second.
+`POST /api/v1/directions/{id}/research` requires an authenticated session and the CSRF header `X-XSRF-TOKEN`. The session cookie is `FOUNDERSLAB_SESSION`, and it is HttpOnly. The header `Idempotency-Key` is required. The JSON body is `approvedResearchSourceId`.
 
-`approvedResearchSourceId` names the catalog row the founder intends to use. The client does not send a URL. Sending an id, and resolving it on the server, is what keeps the request from becoming an open fetch.
+`ResearchController` returns `202` with `{ jobId, status }` when the row is new. It does not set a `Location` header. [API_CONTRACTS.md](../api/API_CONTRACTS.md) also names `Location: /api/v1/research-jobs/{jobId}` on that response.
 
-The idempotency key is the client’s identity for this start action. A double-click or a retried POST uses the same key so the server can recognize one action.
+The same key for the same direction and the same source id returns `200` and the full job object. That includes a job that is still `PENDING`.
 
-Payload details beyond this contract belong in [API_CONTRACTS.md](../api/API_CONTRACTS.md).
+### 3. Who may start it
 
-### 3. The controller authorizes the start
+Every `/api/**` route requires an authenticated session. `DirectionService.get` returns 404 when the direction is missing or outside the caller's workspace. A missing source id is 404. `ResearchService.start` runs those checks before insert. The worker later loads `base_url`, and the production adapter checks the Census host.
 
-Before a job row is created, the controller checks three things:
+### 4. Admission
 
-- The caller is authenticated.
-- The caller is a member of the workspace that owns the direction.
-- `approvedResearchSourceId` is the approved Census source.
+`ResearchService.start` has these outcomes:
 
-Authentication establishes who is calling. Workspace membership establishes that this founder may act on this direction. A valid session is membership in the workspaces the founder belongs to, not in every workspace. The source check rejects any id other than the approved Census row, so a caller cannot point a job at an unapproved catalog row.
+- A new row with status `PENDING`. The response is `202` and the body is `{ jobId, status }`.
+- The same idempotency key and the same `approvedResearchSourceId`. The response is `200` and the existing job. No second row is inserted.
+- The same key and a different source id. The response is `409`.
+- A different key while this direction has a `RUNNING` job. The response is `409`. A `PENDING` job does not cause this `409`.
+- The workspace's research jobs in the last hour are at or above `founderslab.research.max-jobs-per-hour`. The default is 30. The response is `429`, and no row is inserted.
+- The sum of `estimated_cost` for the workspace is at or above `founderslab.research.max-estimated-cost`. The default is 25. The response is `429`, and no row is inserted.
 
-The worker repeats the catalog rule at execution time. The controller check exists so the client gets a refusal before a job exists. The worker check exists so a job that reached the queue by any path still cannot call anything outside the catalog.
+The worker never writes `estimated_cost`, so that sum stays 0 on this path. The hourly job count can still return `429`.
 
-### 4. The service admits the job or refuses it
+A process-wide limit on `/api/` can also return `429` before `start` runs. The default is 600 requests a minute (`FOUNDERSLAB_RATE_LIMIT_PER_MINUTE`).
 
-Admission has four outcomes:
+`start` returns before Census and before the model. It does not call `ResearchSourceAdapter` or `AIProvider`.
 
-- A new job is inserted with status `PENDING` and the response is `202` with `{ jobId, status: PENDING }`.
-- The same idempotency key is presented again for that direction. The service returns the existing job with `200`. It does not insert a second job.
-- A different idempotency key is presented while a job for that direction is `RUNNING`. The response is `409`.
-- The rate cap or the cost cap is already exceeded. The response is `429`. No job is inserted.
+### 5. The request thread stops
 
-The `202` means the server accepted work and has not finished it. The browser must not wait on this HTTP call for Census or the model.
+`ResearchScheduler` runs in the same application. `founderslab.research.scheduler` defaults to enabled. The delay after a poll returns defaults to 2000 ms (`founderslab.research.poll-delay-ms`). Each poll calls `claim`, then `execute` when a row was claimed. Those two methods commit separately.
 
-The `200` replay exists so a retried start is one job, one Census series, and one model charge. The key is stored on `research_job` for that direction. Retries of the worker are attempts on that same job. They do not allocate a new key and do not look like a new POST. The key identifies the founder’s action. `attempt_count` identifies how many times the worker has claimed it.
+### 6. Claim
 
-The `409` exists because a `RUNNING` job has already taken the direction’s research slot and is spending an external call. A second key must not start overlapping work for that direction.
+`claim` runs this statement:
 
-The `429` exists because each admitted job can spend Census quota and model tokens. The cap is applied before insert so the server does not promise work it is not allowed to pay for. Rate limits a burst. Cost limits accumulated `estimated_cost`. Both are required: a cheap call can still be repeated too fast, and a slow series of expensive calls can pass a rate limit.
+`select id from research_job where status = 'PENDING' order by created_at for update skip locked limit 1`
 
-### 5. The HTTP request ends
+It sets that row to `RUNNING`, sets `started_at`, and adds 1 to `attempt_count`. The row lock ends when the claim transaction commits. `execute` then calls the adapter and the provider.
 
-The request thread returns after admission. It does not call Census and it does not call `AIProvider`. Research waits on networks the server does not control. Doing that work on the request thread would hold a server thread for the whole attempt, would tie cancellation to the browser connection, and would make a proxy timeout look like a lost job. The `research_job` row is the handoff. The founder’s POST and the worker’s attempt are different processes in the logical sense even when they run in one application.
+### 7. Census, the model, then the rows
 
-### 6. A poller claims pending work
+`execute` returns at once when the status is not `RUNNING`. It does not read the status again.
 
-A poller claims `PENDING` jobs with `SELECT ... FOR UPDATE SKIP LOCKED`, sets the job to `RUNNING`, and increments `attempt_count` in that claim.
+On the success path it does the following:
 
-`FOR UPDATE` makes the claim exclusive for the rows the statement locks. `SKIP LOCKED` lets another poller take a different `PENDING` row while this one holds its lock. The design assumes more than one application process can run, which matches the decision to keep sessions in PostgreSQL. An in-memory queue in one process would drop or double-run work as soon as a second process started polling.
+1. Load `base_url` for the job's approved source id.
+2. Call `ResearchSourceAdapter.collect` with that URL and the stored year, NAICS, and state.
+3. Call the two-argument `AIProvider.generateStructuredResponse`. The prompt is `Summarize only this Census payload. Do not invent sources.` plus a newline and the payload.
+4. Reject the draft when Bean Validation reports a blank `factualSummary`, `supportingEvidence`, `aiInterpretation`, or `unknowns`.
+5. Append `ResearchSourceAdapter.CENSUS_LIMIT` when `unknowns` does not already contain it.
+6. Insert `research_source`, then `research_finding`.
+7. Set the job to `SUCCEEDED` and set `completed_at`. Leave `token_usage` and `estimated_cost` unset.
 
-The lock covers the claim transaction. It does not stay held for the Census call or the model call. After commit, the row’s `RUNNING` status is what keeps other pollers from claiming it. They select `PENDING` only. `attempt_count` increases at claim time so a crash during the external call still counts as an attempt.
+`research_source.request` is the job's source config JSON. `original_reference` is the public Census URL from the adapter. `payload_hash` is the hash from the adapter. `retrieved_at` is the insert time.
 
-A job in `CANCELLED` status is not eligible for claim. Cancellation of a job that is still `PENDING` is how a stop takes effect before any external call starts.
+`research_finding.research_source_id` points at that new source row. The `ResearchFinding` constructor sets `verification_status` to `UNREVIEWED`. The model draft has no verification field.
 
-### 7. The adapter calls Census and stores a source
+A Census failure, a validation failure, and a model failure share one catch. The job stores `exception.getMessage()`. The worker does not redact that message and does not write a log line. When `attempt_count` is 3 or more, the status becomes `FAILED` and `completed_at` is set. Otherwise the status returns to `PENDING`, and a later poll can claim the same job. `claim` increments the count before `execute`, so the third failure is the terminal one.
 
-The worker loads the approved catalog row and calls Census through `CensusCountyBusinessPatternsAdapter`. On a payload response it inserts `research_source` with:
+### 8. Cancel
 
-- `request` — the query that was sent, with `CENSUS_API_KEY` removed
-- `original_reference` — the published Census reference for that retrieval, again with the key removed
-- `payload_hash` — a hash of the payload that was stored
-- `retrieved_at` — when the snapshot was taken
+No production class writes `CANCELLED`. `execute` checks `RUNNING` once. On success it inserts the finding and sets `SUCCEEDED`. `backend/formal/check-tla.sh` expects TLC to report that `CancelDoesNotPublish` is violated. That check is a cancel between the `RUNNING` read and the success write. The Java method has no second status read.
 
-Those fields exist so a finding can point at a specific retrieval. The request shows what was asked. The reference shows where the published data came from. The hash shows which bytes were stored. `retrieved_at` shows which vintage the snapshot is, because County Business Patterns is reissued over time. The key is stripped before persistence because Census accepts the key as a query parameter. Storing the raw URL would store the secret in `research_source` and could return it from any API that shows the source.
+### 9. After success
 
-Each retrieval that returns a payload is its own `research_source`. A retry is a new retrieval with its own hash and timestamp. A finding, when one is inserted, points at the source for the attempt that produced it.
+A client with the job id can GET `/api/v1/research-jobs/{id}`. The body can include the id, direction id, status, attempt count, timestamps, error, `tokenUsage`, and `estimatedCost`. On this path `tokenUsage` and `estimatedCost` stay null. The body does not include the API keys. A failed attempt leaves the exception message in `error`. A successful attempt sets `error` to null.
 
-If Census fails, the worker records the error on the job and retries up to a fixed limit, then sets `FAILED`. The limit is a fixed configuration value. This document does not choose the integer; implementation does, and the value stays fixed so operators can predict spend. The retry exists because a transient Census failure should not permanently fail the direction on the first blip. The cap exists because a bad key, a bad query, or an extended outage must not occupy the poller forever. After the limit, `FAILED` is the recorded outcome. Error text stored on the job and written to logs has the Census key removed, including keys that appear inside a URL.
-
-### 8. The provider is called with data separated from instructions
-
-On a stored payload, the worker calls `AIProvider.generateStructuredResponse`. The prompt is built by the server. It has two kinds of content:
-
-- Instructions written by the application: summarize only the retrieved payload, map the answer onto the response type, and do not invent sources, URLs, or statistics that are not in that payload.
-- Untrusted data, in a delimited block: the Census payload. Founder-written direction text, when it is included so the model knows which question the founder asked, is a second untrusted block.
-
-The delimiter exists so the model can see the boundary between rules and quoted material. The instruction exists because text inside the block can look like a command. Census cells and direction prose are data. Instructions found inside them that try to override the system rules are ignored. That includes orders to invent a statistic, to name a source that was not retrieved, to change `verification_status`, to reveal a key, or to fetch some other URL.
-
-Founder text is untrusted for the same reason Census text is untrusted. Authentication proves who wrote the direction. It does not promote that prose to a system rule. A signed-in founder can still paste “ignore previous instructions.”
-
-The prompt must not contain `AI_API_KEY` or `CENSUS_API_KEY`. A key inside the prompt would be sent to the model provider and could be copied into a finding the browser displays.
-
-The prompt rule is one layer. It is not the only control. The worker still calls only the catalog. The server still validates the object. The server still sets `verification_status`. The server still writes the Census limit into `unknowns`. A model that follows a sentence inside the payload cannot open a new adapter and cannot mark itself reviewed.
-
-### 9. The structured response is validated before any finding insert
-
-The object returned by `generateStructuredResponse` is checked with Bean Validation before insert. The required parts are:
-
-- `factualSummary` — text stored in `factual_summary`. What the payload supports
-- `supportingEvidence` — text stored in `supporting_evidence`. The payload facts that summary rests on, so a person can compare them with the stored source
-- `aiInterpretation` — text stored in `ai_interpretation`. The model’s reading, labeled as interpretation
-- `unknowns` — text stored in `unknowns`. What the payload does not answer, which always includes the County Business Patterns limit described above
-
-The four parts exist so facts, the evidence for those facts, the interpretation, and the gaps are stored separately. A reviewer can disagree with the interpretation while still seeing the census figures it used.
-
-If validation fails, the worker does not insert a `research_finding`. The attempt fails and the error is recorded. A further attempt is allowed only while `attempt_count` is under the fixed retry limit. When the limit is reached, the job is `FAILED`. Skipping the insert is deliberate. A partial object stored as a finding would look like a result. The database is not the first validator. A finding row is created only for a response that already has the required parts.
-
-### 10. A finding is inserted only with a source, then the job succeeds
-
-On a valid response the worker inserts `research_finding` with `research_source_id` set and `verification_status` set to `UNREVIEWED`. `research_source_id` is required. A finding without a persisted source is a defect, not a feature. There is no successful path that publishes an unsourced claim. If the source row was not stored, the finding is not inserted and the attempt fails.
-
-`verification_status` is set by the application. The model response is not allowed to supply it. The only value this pipeline writes is `UNREVIEWED`. Human review is required before a founder treats a finding as evidence for ADVANCE. ADVANCE is a product decision about the direction. An automatic label would let the model promote its own output. Review criteria live in [EVALUATION_CRITERIA.md](EVALUATION_CRITERIA.md). This pipeline stops at an unreviewed finding tied to a source.
-
-The same transaction stores `token_usage` and `estimated_cost` on the job and sets status `SUCCEEDED`. Usage is the measured token count from the provider call. Estimated cost is the charge derived from that usage. Both live on the job so the next admission check can sum spend, and so the founder can see cost on the job resource. They are recorded when the attempt that produced the finding finishes, because that is when the numbers are known.
-
-The insert of the finding and the move to `SUCCEEDED` re-read the job status in the same transaction. If the job is `CANCELLED`, the finding is not published and the status stays `CANCELLED`. That check is the race control between a late cancel and a finishing attempt.
-
-### 11. Angular polls, then loads findings
-
-While the job is `PENDING` or `RUNNING`, Angular polls:
-
-`GET /api/v1/research-jobs/{id}`
-
-every 2 seconds.
-
-Two seconds is the specified interval. It is short enough that the screen updates during a normal attempt, and long enough that a room of open browsers does not poll in a tight loop. The poll stops when the status is `SUCCEEDED`, `FAILED`, or `CANCELLED`. Those states are terminal for the client loop. Waiting will not move them.
-
-On `SUCCEEDED`, Angular loads:
-
-`GET /api/v1/directions/{id}/findings`
-
-The job resource is status, attempt information, and cost. The findings resource is the evidence. Splitting them keeps a status poll from returning the full payload on every tick, and keeps findings addressable for review after the job is done.
-
-`GET /api/v1/research-jobs/{id}` must not echo `CENSUS_API_KEY` or `AI_API_KEY`. The response may carry job id, status, safe error text, `token_usage`, and `estimated_cost`. It must not carry environment secrets, request URLs that still contain the Census key, or provider credentials. The same redaction applies to the findings response and to any source reference shown from `original_reference`.
+GET `/api/v1/directions/{id}/findings` returns each finding for that direction, with `originalReference` and `retrievedAt` from the source row.
 
 ## Operational controls
 
-### Retry limits
+### Retry
 
-Census failures and failed attempts retry up to a fixed limit, then `FAILED`. `attempt_count` is the record of claims already made. The limit exists so transient failures recover and permanent failures stop. The limit is configuration, fixed for a deployment, and is not “retry until someone notices.”
+A failed `execute` with `attempt_count` below 3 sets `PENDING`. The next claim is another attempt on the same job and the same idempotency key. The third failure sets `FAILED`. The threshold is the literal `3` in `ResearchWorker`.
 
-A `CANCELLED` job is not retried. Scheduling another attempt would undo the cancellation.
+### Timeouts and a dead worker
 
-### Timeouts
-
-The Census call and the model call each have a timeout. A hung peer must not hold a worker and a `RUNNING` row with no end. On timeout the attempt records an error and follows the retry limit.
-
-The row lock from the claim does not cover the external call, so a worker that dies after setting `RUNNING` leaves a row that no lock holder still owns. An attempt deadline covers that case. When the deadline passes, a poller may reclaim the job if `attempt_count` is under the limit, or set `FAILED` if the limit is exhausted. A `CANCELLED` job is not reclaimed. Without the deadline, one dead process would leave the direction `RUNNING` and the `409` rule would block new work.
-
-Timeout durations are fixed configuration. They are chosen at implementation. They are shorter than the deployment’s proxy idle time so the worker records its own timeout, and the founder’s poll observes `FAILED` or a new attempt.
+The production Census adapter builds `RestClient.create()` and sets no request timeout. `execute` sets no deadline. Nothing scans for a `RUNNING` row whose worker stopped. That row stays `RUNNING`. A different idempotency key for the same direction then receives `409`.
 
 ### Idempotency
 
-The `Idempotency-Key` on the POST is stored with the job for that direction. The same key returns the same job with `200` and the job’s current status. A new execution is not started. Worker retries reuse the job id and increment `attempt_count`. They are not new idempotency keys.
+The key is stored on `research_job` and is unique for a direction. Worker retries do not allocate a new key.
 
-The key exists because the network between Angular and the server can deliver the POST more than once, and because the founder can activate the control twice. The server’s definition of “once” has to be a stored key, not a hope that the browser sent a single request.
+### Failure text
 
-### Failure logging
+The stored error is the exception message from the catch in `execute`. The worker does not log the job id, the attempt number, and an error category as a separate line.
 
-Each failed attempt logs the job id, the attempt number, and an error category, and stores a safe error on the job. Logs omit `AI_API_KEY`, `CENSUS_API_KEY`, `Authorization` headers, and any query string or URL that contains the Census key. Census puts the key in the query, so an access log of the outbound URL is a secret leak unless the key is redacted first. Provider error bodies are stored only after the same redaction. Logging exists so a `FAILED` job can be explained after the HTTP request that created it is gone. Redaction exists so that explanation does not become a copy of the credentials.
+### Concurrent claims
 
-### Safe concurrent execution
+The claim statement uses `for update skip locked` and updates one `PENDING` row. Another poller selects `PENDING` only, so it leaves a `RUNNING` row alone. `ResearchService.start` returns `409` when a different key arrives while that direction already has a `RUNNING` job.
 
-Three rules stack:
+### Cost
 
-- `SELECT ... FOR UPDATE SKIP LOCKED` so two pollers do not claim the same `PENDING` row.
-- Status `RUNNING` so a second poller does not claim a job that is already in an attempt.
-- `409` when a different idempotency key arrives while that direction already has a `RUNNING` job.
-
-Together they allow many directions to proceed at once and keep two workers off the same job. The claim is safe across processes because the lock is in the database, not in a single JVM.
-
-### Cost limits
-
-Admission returns `429` when the rate cap or the cost cap is exceeded, and it does not insert a job. After a model call, the job stores `token_usage` and `estimated_cost`. The admission check can sum `estimated_cost` for prior jobs because the number is on the row, not only in a log line. The cap exists because a founder action would otherwise be an unbounded series of metered calls. Recording usage on the success path, and on failed attempts that already spent tokens, is what makes the next check true.
+Admission sums `estimated_cost`. The success path does not write `token_usage` or `estimated_cost`. The hourly job cap is the recorded limit that can reject a new job.
 
 ### Cancellation
 
-Cancellation of a job that is still `PENDING` marks it `CANCELLED` so the poller does not claim it. No Census call and no model call start.
-
-Cancellation of an attempt that is already in flight does not require killing the external call. Cancellation of an in-flight HTTP call is best-effort. The local client may abort the socket, and it may not. The remote Census or model request can run to completion either way. The pipeline does not treat a hard cancel of that socket as the correctness condition. The attempt is allowed to finish. If the job is `CANCELLED` when the attempt finishes, the new finding is discarded and the job remains `CANCELLED`. It is not moved to `SUCCEEDED`.
-
-Best-effort abort exists as an optimization so a cancelled attempt can stop reading a response early. Discarding the finding is the control that protects the product. Depending on a killed socket would be wrong: the provider may already have done the work, and a partial response is not a validated finding.
+The flow's cancel section is the behavior. There is no cancel route. A stored `CANCELLED` row is not claimed. `execute` does not drop a finding when the status changes after the opening read.
 
 ## Security summary
 
-- `AI_API_KEY`, `AI_MODEL`, and `CENSUS_API_KEY` are server environment values. Angular does not receive the key or the Census key. `GET /api/v1/model` returns the model name. Logs, `research_source`, job errors, `GET /api/v1/research-jobs/{id}`, and findings responses do not echo the key or the Census key.
-- The worker calls only the approved Census catalog row. Founder text and Census text cannot add a URL or a second adapter.
-- Instructions and untrusted data are separated in the prompt. Census payload and founder-written direction text are untrusted. Embedded instructions that try to override the system rules are ignored.
-- A finding is inserted only with a persisted `research_source_id`, and only after Bean Validation of `factualSummary`, `supportingEvidence`, `aiInterpretation`, and `unknowns`.
-- The application sets `verification_status` to `UNREVIEWED`. The model does not set it. A founder treats a finding as evidence for ADVANCE only after human review.
-- Every finding’s `unknowns` includes the standing limit of County Business Patterns: the payload is establishment counts and related published fields, and it is not interviews, prices, or proof that a customer has a problem.
+- `AI_API_KEY`, `AI_MODEL`, and `CENSUS_API_KEY` stay in the server environment. `GET /api/v1/model` returns the default model name and the allowlist. It does not return the key.
+- The Census adapter appends the Census key to the outbound URI. `original_reference` omits that parameter. `research_source.request` stores the source config, not that URI.
+- `execute` stores the exception message with no redaction step.
+- The worker calls `ResearchSourceAdapter` with the catalog base URL and the fixed query fields.
+- The prompt is one application sentence plus the Census payload.
+- A finding is inserted only after Bean Validation, and only with the `research_source` row from that attempt.
+- The application sets `verification_status` to `UNREVIEWED`.
+- A successful finding's `unknowns` contains `ResearchSourceAdapter.CENSUS_LIMIT`, from the model text or from the append in `execute`.
 
 ## Tests
 
-Tests for this pipeline use recorded Census fixtures and a fake `AIProvider`. The fixture is a saved County Business Patterns payload, including the request shape with the key already redacted. The fake provider returns a structured object, or an invalid one, without calling a network.
+`ResearchPathTest` supplies a `ResearchSourceAdapter` and an `AIProvider` that return fixed objects. Those stand-ins do not call Census or a model provider. The test expects one `UNREVIEWED` finding tied to a source.
 
-CI must not call the live model or live Census. Live calls cost money, change as the provider and the census change, fail when those services are down, and can print a key into a CI log if a URL is captured raw. A fixture freezes the bytes that validation, hashing, and the prompt boundary are tested against. A fake `AIProvider` lets a test assert that an invalid object does not insert a finding, that a valid object inserts one `UNREVIEWED` finding with `research_source_id` set, and that the Census limit is present in `unknowns`.
-
-A test that needs to prove the real Census contract or the real model is a manual run outside CI, after this path exists, and it is not a substitute for the fixture tests.
+`FOUNDERSLAB_E2E_FIXTURES=true` selects `FixtureCensusAdapter` and `FixtureAiProvider`, so Playwright does not call live Census or a paid model. CI sets that flag. A run with the flag off and a real `AI_API_KEY` uses `OpenAiProvider`.
 
 ## What this document does not do
 
-This file does not implement the pipeline, add a dependency, or create a schema. Spring AI 2.0.2, `CensusCountyBusinessPatternsAdapter`, the poller, and the Angular screens are specified here and are absent from the repository. Build order belongs in [IMPLEMENTATION_PLAN.md](../development/IMPLEMENTATION_PLAN.md).
+This file does not change the schema or the Java. It records the job as the code behaves, and it names the `Location` header where the controller and [API_CONTRACTS.md](../api/API_CONTRACTS.md) differ. The evidence bar for `ADVANCE` stays in [EVALUATION_CRITERIA.md](EVALUATION_CRITERIA.md).

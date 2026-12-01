@@ -108,6 +108,112 @@ class IdeaServiceTest {
         assertTrue(prompt.contains("Paul likes fungi."));
         assertTrue(prompt.contains("Nick likes shops."));
         assertTrue(prompt.contains("Zach likes meat."));
+        assertFalse(prompt.contains("gpt-5"));
+    }
+
+    @Test
+    void omittedModelUsesTheConfiguredDefault(@TempDir Path dir) throws Exception {
+        writeQuestionnaires(dir);
+        String[] capturedModel = new String[1];
+        IdeaService ideas = new IdeaService(
+                provider(draft("A test idea."), null, capturedModel),
+                validator,
+                dir,
+                "gpt-6.2-sol"
+        );
+
+        ideas.research("mushrooms");
+
+        assertEquals("gpt-6.2-sol", capturedModel[0]);
+    }
+
+    @Test
+    void anUnknownConfiguredModelIsClamped(@TempDir Path dir) throws Exception {
+        writeQuestionnaires(dir);
+        String[] capturedModel = new String[1];
+        IdeaService ideas = new IdeaService(
+                provider(draft("A test idea."), null, capturedModel),
+                validator,
+                dir,
+                "gpt-5.4"
+        );
+
+        ideas.research("mushrooms", List.of(), null);
+
+        assertEquals("gpt-6.2-astra", capturedModel[0]);
+    }
+
+    @Test
+    void aChosenModelIsSentAndStaysOutOfThePrompt(@TempDir Path dir) throws Exception {
+        writeQuestionnaires(dir);
+        String[] capturedPrompt = new String[1];
+        String[] capturedModel = new String[1];
+        IdeaService ideas = new IdeaService(
+                provider(draft("A follow-up."), capturedPrompt, capturedModel),
+                validator,
+                dir
+        );
+
+        ideas.research("testing again", List.of(new IdeaService.PriorTurn(
+                "hey test",
+                "A test idea.",
+                "The founder wrote hey test.",
+                "This is not evidence of demand.",
+                "No customer interviews."
+        )), "gpt-6.2-sol");
+
+        assertEquals("gpt-6.2-sol", capturedModel[0]);
+        assertTrue(capturedPrompt[0].contains("hey test"));
+        assertTrue(capturedPrompt[0].contains("A test idea."));
+        assertFalse(capturedPrompt[0].contains("gpt-6.2-sol"));
+    }
+
+    @Test
+    void blankModelIsRejectedBeforeTheProvider() {
+        IdeaService ideas = new IdeaService(provider(null), validator);
+
+        ApiException exception = assertThrows(ApiException.class, () -> ideas.research("Test", List.of(), "  "));
+
+        assertEquals(400, exception.status().value());
+        assertEquals("model", exception.fieldErrors().getFirst().field());
+    }
+
+    @Test
+    void unknownModelIsRejectedBeforeTheProvider() {
+        IdeaService ideas = new IdeaService(provider(null), validator);
+
+        ApiException exception = assertThrows(ApiException.class, () -> ideas.research("Test", List.of(), "gpt-5.4"));
+
+        assertEquals(400, exception.status().value());
+        assertEquals("model", exception.fieldErrors().getFirst().field());
+    }
+
+    @Test
+    void anUnconfiguredProviderIsUnprocessable(@TempDir Path dir) throws Exception {
+        writeQuestionnaires(dir);
+        AIProvider unconfigured = new AIProvider() {
+            @Override
+            public <T> T generateStructuredResponse(String prompt, Class<T> responseType) {
+                throw new IllegalStateException("AI_API_KEY is not configured.");
+            }
+
+            @Override
+            public <T> T generateStructuredResponse(String prompt, Class<T> responseType, String model) {
+                return generateStructuredResponse(prompt, responseType);
+            }
+        };
+        IdeaService ideas = new IdeaService(unconfigured, validator, dir);
+
+        ApiException exception = assertThrows(ApiException.class, () -> ideas.research("Test", List.of(), "gpt-6.2-astra"));
+
+        assertEquals(422, exception.status().value());
+        assertEquals("AI_API_KEY is not configured.", exception.getMessage());
+    }
+
+    private static void writeQuestionnaires(Path dir) throws Exception {
+        Files.writeString(dir.resolve("Paul_Questionnaire.md"), "Paul likes fungi.");
+        Files.writeString(dir.resolve("Nick_Questionnaire.md"), "Nick likes shops.");
+        Files.writeString(dir.resolve("Zach_Questionnaire.md"), "Zach likes meat.");
     }
 
     @Test
@@ -153,15 +259,27 @@ class IdeaServiceTest {
     }
 
     private static AIProvider provider(FindingDraft draft) {
-        return provider(draft, null);
+        return provider(draft, null, null);
     }
 
     private static AIProvider provider(FindingDraft draft, String[] captured) {
+        return provider(draft, captured, null);
+    }
+
+    private static AIProvider provider(FindingDraft draft, String[] capturedPrompt, String[] capturedModel) {
         return new AIProvider() {
             @Override
             public <T> T generateStructuredResponse(String prompt, Class<T> responseType) {
-                if (captured != null) {
-                    captured[0] = prompt;
+                return generateStructuredResponse(prompt, responseType, null);
+            }
+
+            @Override
+            public <T> T generateStructuredResponse(String prompt, Class<T> responseType, String model) {
+                if (capturedPrompt != null) {
+                    capturedPrompt[0] = prompt;
+                }
+                if (capturedModel != null) {
+                    capturedModel[0] = model;
                 }
                 if (draft == null) {
                     throw new AssertionError("The model was called.");

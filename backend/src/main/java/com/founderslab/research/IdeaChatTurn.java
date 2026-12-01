@@ -34,6 +34,9 @@ public class IdeaChatTurn {
     @Column(nullable = false)
     private String unknowns;
 
+    @Column(nullable = false)
+    private String model;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -46,7 +49,8 @@ public class IdeaChatTurn {
             String factualSummary,
             String supportingEvidence,
             String aiInterpretation,
-            String unknowns
+            String unknowns,
+            String model
     ) {
         this.chatId = chatId;
         this.prompt = prompt;
@@ -54,6 +58,7 @@ public class IdeaChatTurn {
         this.supportingEvidence = supportingEvidence;
         this.aiInterpretation = aiInterpretation;
         this.unknowns = unknowns;
+        this.model = model;
     }
 
     @PrePersist
@@ -90,6 +95,10 @@ public class IdeaChatTurn {
 
     public String getUnknowns() {
         return unknowns;
+    }
+
+    public String getModel() {
+        return model;
     }
 
     public Instant getCreatedAt() {

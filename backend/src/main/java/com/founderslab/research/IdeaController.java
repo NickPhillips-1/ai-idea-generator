@@ -24,13 +24,13 @@ public class IdeaController {
 
     @PostMapping("/api/v1/ideas")
     public IdeaReading research(@RequestBody IdeaRequest request) {
-        IdeaChat chat = ideas.researchAndSave(request.prompt());
+        IdeaChat chat = ideas.researchAndSave(request.prompt(), request.model());
         return IdeaReading.from(chat, ideas.turns(chat.getId()));
     }
 
     @PostMapping("/api/v1/ideas/{id}/turns")
     public IdeaReading append(@PathVariable UUID id, @RequestBody IdeaRequest request) {
-        IdeaChat chat = ideas.append(id, request.prompt());
+        IdeaChat chat = ideas.append(id, request.prompt(), request.model());
         return IdeaReading.from(chat, ideas.turns(chat.getId()));
     }
 
@@ -51,7 +51,7 @@ public class IdeaController {
         ideas.delete(id);
     }
 
-    public record IdeaRequest(String prompt) {
+    public record IdeaRequest(String prompt, String model) {
     }
 
     public record IdeaTurn(
@@ -60,7 +60,8 @@ public class IdeaController {
             String factualSummary,
             String supportingEvidence,
             String aiInterpretation,
-            String unknowns
+            String unknowns,
+            String model
     ) {
         static IdeaTurn from(IdeaChatTurn turn) {
             return new IdeaTurn(
@@ -69,7 +70,8 @@ public class IdeaController {
                     turn.getFactualSummary(),
                     turn.getSupportingEvidence(),
                     turn.getAiInterpretation(),
-                    turn.getUnknowns()
+                    turn.getUnknowns(),
+                    turn.getModel()
             );
         }
     }

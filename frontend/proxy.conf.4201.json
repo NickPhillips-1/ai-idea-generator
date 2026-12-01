@@ -1,0 +1,7 @@
+{
+  "/api": { "target": "http://localhost:8081", "secure": false },
+  "/e2e": { "target": "http://localhost:8081", "secure": false },
+  "/logout": { "target": "http://localhost:8081", "secure": false },
+  "/v3": { "target": "http://localhost:8081", "secure": false },
+  "/swagger-ui": { "target": "http://localhost:8081", "secure": false }
+}

@@ -11,6 +11,11 @@ public class FixtureAiProvider implements AIProvider {
 
     @Override
     public <T> T generateStructuredResponse(String prompt, Class<T> responseType) {
+        return generateStructuredResponse(prompt, responseType, null);
+    }
+
+    @Override
+    public <T> T generateStructuredResponse(String prompt, Class<T> responseType, String model) {
         FindingDraft draft = new FindingDraft();
         draft.setFactualSummary("County Business Patterns lists 100 establishments.");
         draft.setSupportingEvidence("ESTAB 100 for California, NAICS 31-33, 2022.");

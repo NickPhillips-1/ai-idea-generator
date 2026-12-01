@@ -29,6 +29,9 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -127,7 +130,13 @@ class SessionSecurityTest {
     void memberCanReadTheModelName() throws Exception {
         mockMvc.perform(get("/api/v1/model").with(user("nick")))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.model").value("gpt-5-mini"));
+                .andExpect(jsonPath("$.model").value("gpt-6.2-astra"))
+                .andExpect(jsonPath("$.models.length()").value(8))
+                .andExpect(jsonPath("$.models[0]").value("gpt-6.2-astra"))
+                .andExpect(jsonPath("$.models[1]").value("gpt-6.2-sol"))
+                .andExpect(jsonPath("$.models[7]").value("gpt-5.6-sol"))
+                .andExpect(jsonPath("$.items").doesNotExist())
+                .andExpect(content().string(not(containsString("AI_API_KEY"))));
     }
 
     @Test

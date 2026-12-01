@@ -1,7 +1,9 @@
-# # Founders Lab — Paul Step 2: AI Alignment Finder
+# Founders Lab — Paul Step 2: AI Alignment Finder
 
 ## Purpose
 Identify meaningful connections among the genuine interests of Paul, Nick, and Zach, using their actual questionnaire answers. This component discovers founder alignments; it does **not** assess market attractiveness, customer demand, or commercial potential. Those belong to later research and Zach's work.
+
+The rules below are the spec. The live route is `POST /api/v1/alignments/generate`. It accepts submitted questionnaires from at least two distinct founders in the caller's workspace. It calls the two-argument `AIProvider.generateStructuredResponse` and stores one `founder_alignment` with status `READY`. `ai_explanation` is the model interpretation. `shared_interests` is the fixed sentence "shared interests are an interpretation until founders confirm them". `complementary_skills` is the fixed sentence "complementary skills are an interpretation until founders confirm them". The route stores founder links and questionnaire links. It stores no connection type, no answer excerpts, no review notes, and no earlier versions. `GET /api/v1/alignments` has no controller. A questionnaire save does not call `AlignmentService`.
 
 ## Approved rules
 1. **At least two founders:** An alignment must involve two or all three founders. Three-founder connections should be visibly marked, but not given an artificial priority over two-founder connections.
@@ -28,6 +30,8 @@ Identify meaningful connections among the genuine interests of Paul, Nick, and Z
 - Founder discussion notes and review decisions, stored separately from generated text.
 
 ## Automatic update behavior
+A questionnaire save does not call `AlignmentService`. The following behavior is required when this spec is built.
+
 - When a founder changes a questionnaire answer, automatically trigger a fresh alignment analysis **after the change is saved**. Avoid redundant runs for unrelated edits or unchanged answers; debounce or queue rapid edits where appropriate.
 - Compare results with existing alignments using stable identities and supporting-answer references. Mark connections as **new**, **updated**, **unchanged**, or **no longer supported**.
 - Preserve historical versions, previous supporting evidence, founder comments, and decisions. Never silently delete or overwrite them.
@@ -62,16 +66,23 @@ Identify meaningful connections among the genuine interests of Paul, Nick, and Z
    - Avoid double-counting: customer demand concerns evidence that buyers have and act on a problem; the product–market-fit *hypothesis* concerns whether the proposed solution is likely to satisfy it. True product–market fit requires real market testing.
    - Each scored claim must link to source evidence; preserve raw evidence separately from AI judgment. A numerical result does not override founder review or validation gates.
 
-## Repository documentation and context reuse
-Before proposing code changes, Claude Code / Codex should inspect the **current `main` branch** for relevant documentation and cite exact file paths/sections in their plan, instead of restating or duplicating existing standards. In the prior repository screenshots, the following paths were visible; **verify their existence and current content rather than assuming they remain unchanged**:
+Opportunity decisions follow [EVALUATION_CRITERIA.md](EVALUATION_CRITERIA.md). Commercial viability in that document is a founder judgment against the evidence bar. The weight table in this section does not replace that bar.
 
-- `docs/ai/EVALUATION_CRITERIA.md` — check for existing evaluation/scoring criteria; reuse or reconcile with Zach's downstream weighted framework rather than introduce competing standards.
-- `docs/ai/RESEARCH_PIPELINE.md` — check for research evidence, source provenance, and downstream handoff rules.
-- `docs/architecture/CURRENT_STATE.md` — check the current app architecture and integration assumptions if this file still exists.
+## Repository documentation
+Read the live tree and [AGENTS.md](../../AGENTS.md) before changing this spec or the code it describes. Cite the file you used. Do not restate a rule that already lives in another document.
 
-Also search for the current questionnaire documentation, any shared schemas/contracts, and the repo's contribution/CI guidance. If a referenced document is missing or contradictory, **flag the gap and ask the respective owner** instead of fabricating its content. Refer to existing docs with relative Markdown links only after verifying actual paths. Keep this spec focused on what differs from those shared sources, to save context and implementation tokens.
+- [EVALUATION_CRITERIA.md](EVALUATION_CRITERIA.md) is the evidence bar for an opportunity. Reuse it. Do not add a second standard for customer demand, feasibility, or commercial viability.
+- [RESEARCH_PIPELINE.md](RESEARCH_PIPELINE.md) describes the research job, source rows, and findings.
+- [CURRENT_STATE.md](../architecture/CURRENT_STATE.md) is the empty-repo audit from 11 November 2026. It is not the current architecture.
+- [API_CONTRACTS.md](../api/API_CONTRACTS.md) is the HTTP contract. Change that contract before adding a field.
+
+If a cited document is missing, or it disagrees with the code, say so and ask the owner. Add a relative link only after you have opened the file. Keep this spec to the alignment rules those documents do not already state.
+
+Implementation and review follow [AGENTS.md](../../AGENTS.md). One owner per pull request.
 
 ## Acceptance tests
+These cases are the specification. No test in this repository asserts them.
+
 1. Two founders name the same specific interest → one direct alignment with exact supporting answer references.
 2. Two founders name distinct but plausibly complementary interests → a clearly explained complementary alignment, with each founder's original interest preserved.
 3. A vague shared category without a meaningful specific link → excluded or clearly flagged for human review, not presented as strong.
@@ -85,12 +96,4 @@ Also search for the current questionnaire documentation, any shared schemas/cont
 11. Zach reviews sample alignment outputs and confirms they can feed specific research questions without distorting the founders' interests; Nick confirms handoff schema and technical compatibility.
 12. An alignment is preserved even when Zach's later commercial assessment is weak; downstream evaluations are linked but not conflated with alignment ratings.
 13. If downstream weighted scoring is implemented, criteria and weights are configurable, sum to 100%, show source evidence and unknowns, and do not invent scores for missing data.
-14. Existing repository docs are inspected and linked by verified paths; conflicting or absent rules are documented rather than silently overridden.
-
-## First implementation request for Claude Code
-Inspect the existing questionnaire, alignment logic, dashboard, data model, and update triggers **without modifying anything first**. Compare current behavior with this specification. Propose a minimal, staged implementation plan, example input/output records, test cases, estimated AI usage/cost, and any questions about existing IDs or data formats. Have Nick review schema and integration changes and Zach review output and downstream handoff quality before coding. Implement on a separate branch with tests and a reviewed pull request. Preserve the live website, authentication, synchronization, and all existing founder records.
-
-## Proposed GitHub change workflow
-- Create a **fresh branch from current `main`** for this specification revision, for example `paul/alignment-finder-feedback`. Do not amend the old PR or merge directly into `main` unless Nick explicitly requests that workflow.
-- Add or edit this document at `docs/ai/Paul_Step_2_Alignment_Finder.md` only after checking whether it already exists on `main`; avoid duplicate copies in the same location.
-- Submit a pull request to `main` describing the three feedback changes: separate weighted downstream scoring, verified links to existing docs, and Zach's explicit quality/technical handoff role. Request Nick and Zach to review.
+14. Existing repository docs are inspected and linked by verified paths. Conflicting or absent rules are documented rather than silently overridden.

@@ -289,6 +289,9 @@
                 <p>{{ turn.aiInterpretation }}</p>
                 <h2>Unknowns</h2>
                 <p>{{ turn.unknowns }}</p>
+                @if (turn.model) {
+                  <p class="turn-model"><span class="sr">Model </span>{{ modelLabel(turn.model) }}</p>
+                }
               </article>
             }
             @if (pendingPrompt()) {
@@ -373,8 +376,19 @@
           </label>
           <div class="tools">
             <div class="tools-end">
-              @if (model()) {
-                <p class="model"><span class="sr">Model </span>{{ model() }}</p>
+              @if (models().length > 1) {
+                <select
+                  class="model"
+                  aria-label="Model"
+                  [value]="model()"
+                  (change)="selectModel($event)"
+                >
+                  @for (item of models(); track item) {
+                    <option [value]="item">{{ modelLabel(item) }}</option>
+                  }
+                </select>
+              } @else if (model()) {
+                <p class="model"><span class="sr">Model </span>{{ modelLabel(model()) }}</p>
               }
               <button
                 type="button"

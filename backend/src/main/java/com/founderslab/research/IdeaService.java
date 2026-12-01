@@ -1,5 +1,6 @@
 package com.founderslab.research;
 
+import com.founderslab.common.ChatModels;
 import com.founderslab.common.exception.ApiException;
 import com.founderslab.common.response.FieldErrorDetail;
 import com.founderslab.founder.CurrentFounder;
@@ -34,13 +35,22 @@ public class IdeaService {
     private final IdeaChatTurnRepository turns;
     private final CurrentFounder currentFounder;
     private final Path questionnairesDir;
+    private final String configuredModel;
 
     public IdeaService(AIProvider aiProvider, Validator validator) {
-        this(aiProvider, validator, null, null, null, DEFAULT_QUESTIONNAIRES);
+        this(aiProvider, validator, null, null, null, DEFAULT_QUESTIONNAIRES, "");
     }
 
     public IdeaService(AIProvider aiProvider, Validator validator, Path questionnairesDir) {
-        this(aiProvider, validator, null, null, null, questionnairesDir);
+        this(aiProvider, validator, null, null, null, questionnairesDir, "");
+    }
+
+    public IdeaService(AIProvider aiProvider, Validator validator, String configuredModel) {
+        this(aiProvider, validator, null, null, null, DEFAULT_QUESTIONNAIRES, configuredModel);
+    }
+
+    public IdeaService(AIProvider aiProvider, Validator validator, Path questionnairesDir, String configuredModel) {
+        this(aiProvider, validator, null, null, null, questionnairesDir, configuredModel);
     }
 
     @Autowired
@@ -50,9 +60,10 @@ public class IdeaService {
             IdeaChatRepository chats,
             IdeaChatTurnRepository turns,
             CurrentFounder currentFounder,
-            @Value("${founderslab.questionnaires.dir:../questionaires}") String questionnairesDir
+            @Value("${founderslab.questionnaires.dir:../questionaires}") String questionnairesDir,
+            @Value("${AI_MODEL:}") String configuredModel
     ) {
-        this(aiProvider, validator, chats, turns, currentFounder, Path.of(questionnairesDir));
+        this(aiProvider, validator, chats, turns, currentFounder, Path.of(questionnairesDir), configuredModel);
     }
 
     private IdeaService(
@@ -61,7 +72,8 @@ public class IdeaService {
             IdeaChatRepository chats,
             IdeaChatTurnRepository turns,
             CurrentFounder currentFounder,
-            Path questionnairesDir
+            Path questionnairesDir,
+            String configuredModel
     ) {
         this.aiProvider = aiProvider;
         this.validator = validator;
@@ -69,64 +81,43 @@ public class IdeaService {
         this.turns = turns;
         this.currentFounder = currentFounder;
         this.questionnairesDir = questionnairesDir;
+        this.configuredModel = configuredModel;
     }
 
     public IdeaReading research(String prompt) {
-        return research(prompt, List.of());
+        return research(prompt, List.of(), null);
     }
 
     public IdeaReading research(String prompt, List<PriorTurn> prior) {
-        if (prompt == null || prompt.isBlank()) {
-            throw ApiException.badRequest("An idea is required.", List.of(new FieldErrorDetail("prompt", "required")));
-        }
-        String idea = prompt.trim();
-        if (idea.length() > 1000) {
-            throw ApiException.badRequest(
-                    "An idea is at most 1000 characters.",
-                    List.of(new FieldErrorDetail("prompt", "at most 1000 characters"))
-            );
-        }
-        String instructions = instructions(idea, prior);
-        FindingDraft draft;
-        try {
-            draft = aiProvider.generateStructuredResponse(instructions, FindingDraft.class);
-        } catch (RuntimeException exception) {
-            String message = exception.getMessage();
-            if (message != null && message.contains("AI_API_KEY")) {
-                throw ApiException.unprocessable("AI_API_KEY is not configured.", List.of());
-            }
-            throw ApiException.unprocessable("The model could not research that idea.", List.of());
-        }
-        if (draft == null || !validator.validate(draft).isEmpty()) {
-            throw ApiException.unprocessable("The model response failed validation.", List.of());
-        }
-        return new IdeaReading(
-                draft.getFactualSummary(),
-                draft.getSupportingEvidence(),
-                draft.getAiInterpretation(),
-                draft.getUnknowns()
-        );
+        return research(prompt, prior, null);
+    }
+
+    public IdeaReading research(String prompt, List<PriorTurn> prior, String model) {
+        String resolved = resolveModel(model);
+        return read(prompt, prior, resolved);
     }
 
     @Transactional
-    public IdeaChat researchAndSave(String prompt) {
-        IdeaReading reading = research(prompt);
+    public IdeaChat researchAndSave(String prompt, String model) {
+        String resolved = resolveModel(model);
+        IdeaReading reading = read(prompt, List.of(), resolved);
         WorkspaceMember member = currentFounder.requireMembership();
         IdeaChat chat = chats.save(new IdeaChat(
                 member.getId().getWorkspaceId(),
                 member.getId().getFounderId(),
                 prompt.trim()
         ));
-        saveTurn(chat.getId(), prompt.trim(), reading);
+        saveTurn(chat.getId(), prompt.trim(), reading, resolved);
         return chat;
     }
 
     @Transactional
-    public IdeaChat append(UUID id, String prompt) {
+    public IdeaChat append(UUID id, String prompt, String model) {
         IdeaChat chat = requireOwn(id);
+        String resolved = resolveModel(model);
         List<PriorTurn> prior = turns(id).stream().map(PriorTurn::from).toList();
-        IdeaReading reading = research(prompt, prior);
-        saveTurn(chat.getId(), prompt.trim(), reading);
+        IdeaReading reading = read(prompt, prior, resolved);
+        saveTurn(chat.getId(), prompt.trim(), reading, resolved);
         return chat;
     }
 
@@ -162,14 +153,64 @@ public class IdeaService {
         return currentFounder.requireMembership().getId().getFounderId();
     }
 
-    private void saveTurn(UUID chatId, String prompt, IdeaReading reading) {
+    private String resolveModel(String model) {
+        if (model == null) {
+            return ChatModels.pickerDefault(configuredModel);
+        }
+        if (model.isBlank()) {
+            throw ApiException.badRequest("A model is required.", List.of(new FieldErrorDetail("model", "required")));
+        }
+        if (!ChatModels.allowed(model)) {
+            throw ApiException.badRequest(
+                    "That model is not available.",
+                    List.of(new FieldErrorDetail("model", "not allowed"))
+            );
+        }
+        return model;
+    }
+
+    private IdeaReading read(String prompt, List<PriorTurn> prior, String model) {
+        if (prompt == null || prompt.isBlank()) {
+            throw ApiException.badRequest("An idea is required.", List.of(new FieldErrorDetail("prompt", "required")));
+        }
+        String idea = prompt.trim();
+        if (idea.length() > 1000) {
+            throw ApiException.badRequest(
+                    "An idea is at most 1000 characters.",
+                    List.of(new FieldErrorDetail("prompt", "at most 1000 characters"))
+            );
+        }
+        String instructions = instructions(idea, prior);
+        FindingDraft draft;
+        try {
+            draft = aiProvider.generateStructuredResponse(instructions, FindingDraft.class, model);
+        } catch (RuntimeException exception) {
+            String message = exception.getMessage();
+            if (message != null && message.contains("AI_API_KEY")) {
+                throw ApiException.unprocessable("AI_API_KEY is not configured.", List.of());
+            }
+            throw ApiException.unprocessable("The model could not research that idea.", List.of());
+        }
+        if (draft == null || !validator.validate(draft).isEmpty()) {
+            throw ApiException.unprocessable("The model response failed validation.", List.of());
+        }
+        return new IdeaReading(
+                draft.getFactualSummary(),
+                draft.getSupportingEvidence(),
+                draft.getAiInterpretation(),
+                draft.getUnknowns()
+        );
+    }
+
+    private void saveTurn(UUID chatId, String prompt, IdeaReading reading, String model) {
         turns.save(new IdeaChatTurn(
                 chatId,
                 prompt,
                 reading.factualSummary(),
                 reading.supportingEvidence(),
                 reading.aiInterpretation(),
-                reading.unknowns()
+                reading.unknowns(),
+                model
         ));
     }
 

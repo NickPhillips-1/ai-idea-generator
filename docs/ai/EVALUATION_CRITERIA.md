@@ -32,6 +32,8 @@ Evidence strength depends on the claim being evaluated. For example, a supplier 
 
 Only a founder may change `verification_status` from `UNREVIEWED` to `CONFIRMED` or `REJECTED` after checking the citation. Confirmation establishes that the factual summary matches the source; it does not establish that the source is representative or that the AI interpretation is correct. New or refreshed findings and rewritten interpretations remain or return to `UNREVIEWED`. Confidence scores do not substitute for verification.
 
+`ResearchFinding` is inserted with `verification_status` `UNREVIEWED`. No route updates that column.
+
 ### Current research limitations
 
 US Census County Business Patterns is the only authorized research source for the current milestone. Interviews, product reviews, supplier quotations, competitor teardowns, and other sources described below are proposed future inputs and must not be collected automatically until authorized. Do not scrape the web to fill current evidence gaps.
@@ -39,6 +41,8 @@ US Census County Business Patterns is the only authorized research source for th
 Every Census finding must include the following in `unknowns`:
 
 > US Census County Business Patterns (https://api.census.gov/data/, adapter CensusCountyBusinessPatternsAdapter) reports establishment structure for a geography and NAICS code. It can support statements like how many establishments were published for that category. It cannot support willingness to pay, a specific customer problem, manufacturing feasibility, unit cost, differentiation, or that a buyer wants a new product. Those remain unknowns until another authorized source exists.
+
+The quote above is the required text. The worker stores a shorter sentence. When `unknowns` does not already contain `ResearchSourceAdapter.CENSUS_LIMIT`, `ResearchWorker` appends that constant. The constant says County Business Patterns reports establishment structure and cannot support willingness to pay, a customer problem, manufacturing feasibility, unit cost, differentiation, or buyer demand. It omits the URL, the adapter name, the sentence about establishment counts, and the line that those gaps remain until another authorized source exists.
 
 ## 3. Customer problem
 
@@ -189,6 +193,8 @@ Only founders record decisions. Decisions are append-only `founder_decision` rec
 An opportunity cannot advance while any mandatory evidence requirement remains unmet. Missing evidence is not proof that an opportunity is bad. When Census is the only source, `INVESTIGATE` is the appropriate outcome for an opportunity that remains under consideration.
 
 Phase 6 implements the founder decision endpoint (`POST /api/v1/opportunities/{id}/decisions`). Facts, interpretations, unknowns, and founder verification status must be displayed separately before ADVANCE is available, consistent with the existing project requirements.
+
+`OpportunityService.decide` appends a `founder_decision` for the signed-in founder. It does not read findings, and a valid `ADVANCE` is stored. The `finding-review` template shows the factual summary, supporting evidence, AI interpretation, unknowns, and `verification_status` as separate blocks. The dashboard loads findings when session storage contains `founderslab.directionId`, and it renders that template when the list is not empty.
 
 ## 11. Required research output
 

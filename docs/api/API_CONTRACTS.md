@@ -412,10 +412,11 @@ Request body:
 | Field | Type | Rule |
 | --- | --- | --- |
 | `prompt` | string | Required, non-blank, at most 1000 characters |
+| `model` | string | Optional. Omitted or JSON `null` uses the same default as `GET /api/v1/model` `model`. Present and blank or whitespace is `400`. Present and not in `GET /api/v1/model` `models` is `400`. |
 
 `200` with the chat body below.
 
-`400` when `prompt` is missing, blank, or longer than 1000 characters. `422` when a founder questionnaire cannot be read, the model is not configured, or its response fails validation. The body is the error object. It does not include `AI_API_KEY` or a filesystem path. A failed request is not stored.
+`400` when `prompt` is missing, blank, or longer than 1000 characters, or when `model` is present but blank, whitespace, or not in the allowlist. The `model` failure names field `model`. `422` when a founder questionnaire cannot be read, the model is not configured, the call fails or runs too long to finish, or its response fails validation. That failure uses the message `The model could not research that idea.` when the provider fails. The body is the error object. It does not include `AI_API_KEY` or a filesystem path. A failed request is not stored. Idea chat stays on the request thread. This route does not add a cost cap or an async job.
 
 ### `POST /api/v1/ideas/{id}/turns`
 
@@ -423,11 +424,11 @@ CSRF required. Signed-in founders only.
 
 Appends one turn to the signed-in founder's chat. The model receives the earlier turns in that chat as conversation, then this steer. A follow-up can ask for more ideas or narrow them. The questionnaires for Paul, Nick, and Zach remain the only factual source. The chat `prompt` stays the first message. A follow-up does not create a second chat.
 
-Request body: the same `prompt` field as `POST /api/v1/ideas`.
+Request body: the same `prompt` and optional `model` fields as `POST /api/v1/ideas`. A follow-up may name a different allowlisted model. Earlier turns stay on the model that wrote them. The prompt sent to the model includes earlier turns as conversation and does not include those turns' model ids.
 
 `200` with the chat body below. `turns` includes the new turn last.
 
-`400` when `prompt` is missing, blank, or longer than 1000 characters. `422` when a founder questionnaire cannot be read, the model is not configured, or its response fails validation. The body is the error object. It does not include `AI_API_KEY` or a filesystem path. A failed request does not append a turn.
+`400` when `prompt` is missing, blank, or longer than 1000 characters, or when `model` is present but blank, whitespace, or not in the allowlist. The `model` failure names field `model`. `422` when a founder questionnaire cannot be read, the model is not configured, the call fails or runs too long to finish, or its response fails validation. The body is the error object. It does not include `AI_API_KEY` or a filesystem path. A failed request does not append a turn.
 
 `404` when the id is missing, or the chat belongs to another founder. Nothing is stored. A chat owned by another founder is not distinguishable from a missing id.
 
@@ -450,6 +451,7 @@ Turn:
 | `supportingEvidence` | string | The questionnaire passages those facts come from |
 | `aiInterpretation` | string | The generated business ideas, labeled as generated. Not a verified fact |
 | `unknowns` | string | What the questionnaires do not establish |
+| `model` | string | Required. The allowlisted id stored for that turn |
 
 ### `GET /api/v1/ideas`
 
@@ -498,13 +500,14 @@ Deletes the signed-in founder's chat. A chat stored by another founder is not de
 
 Signed-in founders only. No CSRF header.
 
-Returns the model name the server will use for a chat. A blank `AI_MODEL` returns `gpt-5-mini`. The response does not include `AI_API_KEY`.
+Returns the model name used when a chat request omits `model`, and the allowlist the composer may pick from. This is not a page: `models` is that allowlist, not the collection envelope's `items`. A blank `AI_MODEL`, or an `AI_MODEL` outside the allowlist, returns `gpt-6.2-astra` and does not add the configured string to `models`. The response does not include `AI_API_KEY`. Census research and alignment do not use this allowlist. A blank `AI_MODEL` there still resolves to `gpt-5-mini`.
 
 `200` body:
 
 | Field | Type | Rule |
 | --- | --- | --- |
-| `model` | string | The configured model name |
+| `model` | string | The id used when a request omits `model`. Blank `AI_MODEL`, or an `AI_MODEL` outside the allowlist, returns `gpt-6.2-astra`. An `AI_MODEL` in the allowlist returns that id |
+| `models` | array of string | Closed chat catalog, in picker order: `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6-astra`, `gpt-6-sol`, `gpt-6-luna`, `gpt-5.6-sol`. Always includes `model`. Not a page |
 
 `401` when there is no session.
 
@@ -743,4 +746,4 @@ Implemented differences from the tables above:
 - `tokenUsage` and `estimatedCost` stay null until a provider reports them. The fixture path does not invent token counts.
 - `POST /e2e/login` exists only when `FOUNDERSLAB_E2E_LOGIN=true`. It is how Playwright signs in without the password form. It is absent when that flag is false.
 - `AIProvider` throws when `AI_API_KEY` is unset. `FOUNDERSLAB_E2E_FIXTURES=true` supplies fixture Census and model adapters so tests and Playwright do not call live Census or a paid model. A set key and fixtures off uses the Spring AI 2.0.2 OpenAI adapter.
-- `GET /api/v1/model` returns the model name. It does not return `AI_API_KEY`.
+- `GET /api/v1/model` returns `model` and `models`. It does not return `AI_API_KEY`. Idea chat may send an allowlisted `model`. Census jobs and alignment stay on the process default.

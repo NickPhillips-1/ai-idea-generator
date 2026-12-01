@@ -26,6 +26,8 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -75,6 +77,9 @@ class ResearchPathTest {
 
     @Autowired
     private Fixtures.CountingAdapter adapter;
+
+    @Autowired
+    private Fixtures.RecordingAi ai;
 
     @Test
     void questionnaireAlignmentDirectionAndFindingStayCited() throws Exception {
@@ -215,6 +220,7 @@ class ResearchPathTest {
                 .andExpect(jsonPath("$.turns[0].supportingEvidence").value("ESTAB 100"))
                 .andExpect(jsonPath("$.turns[0].aiInterpretation").value("This reading is not proof that a customer has the problem."))
                 .andExpect(jsonPath("$.turns[0].unknowns").value("County Business Patterns does not show willingness to pay or a customer problem."))
+                .andExpect(jsonPath("$.turns[0].model").value("gpt-6.2-astra"))
                 .andExpect(jsonPath("$.id").isNotEmpty())
                 .andExpect(jsonPath("$.createdAt").isNotEmpty())
                 .andReturn().getResponse().getContentAsString();
@@ -289,7 +295,9 @@ class ResearchPathTest {
                 .andExpect(jsonPath("$.turns.length()").value(2))
                 .andExpect(jsonPath("$.turns[0].prompt").value("hey test"))
                 .andExpect(jsonPath("$.turns[1].prompt").value("testing again"))
-                .andExpect(jsonPath("$.turns[1].factualSummary").value("County Business Patterns lists 100 establishments."));
+                .andExpect(jsonPath("$.turns[1].factualSummary").value("County Business Patterns lists 100 establishments."))
+                .andExpect(jsonPath("$.turns[0].model").value("gpt-6.2-astra"))
+                .andExpect(jsonPath("$.turns[1].model").value("gpt-6.2-astra"));
 
         mockMvc.perform(get("/api/v1/ideas").with(founder("idea-follow-ada@example.com")))
                 .andExpect(status().isOk())
@@ -307,6 +315,14 @@ class ResearchPathTest {
         mockMvc.perform(get("/api/v1/ideas/" + id).with(founder("idea-follow-ada@example.com")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.turns.length()").value(2));
+
+        mockMvc.perform(post("/api/v1/ideas")
+                        .with(founder("idea-follow-ada@example.com"))
+                        .with(csrf())
+                        .contentType("application/json")
+                        .content("{\"prompt\":\"missing model\",\"model\":\" \"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("model"));
 
         mockMvc.perform(post("/api/v1/ideas/" + UUID.randomUUID() + "/turns")
                         .with(founder("idea-follow-ada@example.com"))
@@ -364,6 +380,53 @@ class ResearchPathTest {
                 .andExpect(status().isNotFound());
     }
 
+    @Test
+    void aFollowUpCanUseAnotherAllowlistedModel() throws Exception {
+        Founder ada = founders.save(new Founder("Ada Models", "idea-model-ada@example.com"));
+        members.save(new WorkspaceMember(new WorkspaceMemberId(WORKSPACE_ID, ada.getId())));
+        int start = ai.prompts.size();
+
+        String first = mockMvc.perform(post("/api/v1/ideas")
+                        .with(founder("idea-model-ada@example.com"))
+                        .with(csrf())
+                        .contentType("application/json")
+                        .content("{\"prompt\":\"hey test\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.turns[0].model").value("gpt-6.2-astra"))
+                .andReturn().getResponse().getContentAsString();
+        String id = com.jayway.jsonpath.JsonPath.read(first, "$.id");
+
+        mockMvc.perform(post("/api/v1/ideas/" + id + "/turns")
+                        .with(founder("idea-model-ada@example.com"))
+                        .with(csrf())
+                        .contentType("application/json")
+                        .content("{\"prompt\":\"testing again\",\"model\":\"gpt-6.2-sol\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.turns.length()").value(2))
+                .andExpect(jsonPath("$.turns[0].model").value("gpt-6.2-astra"))
+                .andExpect(jsonPath("$.turns[1].model").value("gpt-6.2-sol"));
+
+        mockMvc.perform(get("/api/v1/ideas/" + id).with(founder("idea-model-ada@example.com")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.turns[0].model").value("gpt-6.2-astra"))
+                .andExpect(jsonPath("$.turns[1].model").value("gpt-6.2-sol"));
+
+        org.junit.jupiter.api.Assertions.assertEquals("gpt-6.2-astra", ai.models.get(start));
+        org.junit.jupiter.api.Assertions.assertEquals("gpt-6.2-sol", ai.models.get(start + 1));
+        String followUp = ai.prompts.get(start + 1);
+        org.junit.jupiter.api.Assertions.assertTrue(followUp.contains("hey test"));
+        org.junit.jupiter.api.Assertions.assertTrue(followUp.contains("<prior-turn>"));
+        org.junit.jupiter.api.Assertions.assertFalse(followUp.contains("gpt-6.2-sol"));
+
+        mockMvc.perform(post("/api/v1/ideas/" + id + "/turns")
+                        .with(founder("idea-model-ada@example.com"))
+                        .with(csrf())
+                        .contentType("application/json")
+                        .content("{\"prompt\":\"nope\",\"model\":\"gpt-5.4\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("model"));
+    }
+
     private String submit(String email) throws Exception {
         String body = mockMvc.perform(post("/api/v1/questionnaires")
                         .with(founder(email))
@@ -389,18 +452,30 @@ class ResearchPathTest {
 
         @Bean
         @Primary
-        AIProvider fixtureAi() {
-            return new AIProvider() {
-                @Override
-                public <T> T generateStructuredResponse(String prompt, Class<T> responseType) {
-                    FindingDraft draft = new FindingDraft();
-                    draft.setFactualSummary("County Business Patterns lists 100 establishments.");
-                    draft.setSupportingEvidence("ESTAB 100");
-                    draft.setAiInterpretation("This reading is not proof that a customer has the problem.");
-                    draft.setUnknowns("County Business Patterns does not show willingness to pay or a customer problem.");
-                    return responseType.cast(draft);
-                }
-            };
+        RecordingAi fixtureAi() {
+            return new RecordingAi();
+        }
+
+        static class RecordingAi implements AIProvider {
+            private final List<String> prompts = new ArrayList<>();
+            private final List<String> models = new ArrayList<>();
+
+            @Override
+            public <T> T generateStructuredResponse(String prompt, Class<T> responseType) {
+                return generateStructuredResponse(prompt, responseType, null);
+            }
+
+            @Override
+            public <T> T generateStructuredResponse(String prompt, Class<T> responseType, String model) {
+                prompts.add(prompt);
+                models.add(model);
+                FindingDraft draft = new FindingDraft();
+                draft.setFactualSummary("County Business Patterns lists 100 establishments.");
+                draft.setSupportingEvidence("ESTAB 100");
+                draft.setAiInterpretation("This reading is not proof that a customer has the problem.");
+                draft.setUnknowns("County Business Patterns does not show willingness to pay or a customer problem.");
+                return responseType.cast(draft);
+            }
         }
 
         static class CountingAdapter implements ResearchSourceAdapter {
