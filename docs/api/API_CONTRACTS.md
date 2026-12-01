@@ -405,7 +405,7 @@ Unimplemented. Job creation is asynchronous. Findings are records retrieved for 
 
 CSRF required. Signed-in founders only.
 
-The dashboard composer uses this route to start a chat. It asks the model to answer one idea from the stored questionnaires for Paul, Nick, and Zach. On success it stores that chat and its first turn for the signed-in founder. It does not create a direction, a research job, or a finding, and it does not call Census.
+The dashboard composer uses this route to start a chat. The founder types a steer. The model digests the stored questionnaires for Paul, Nick, and Zach and generates business ideas that fit that steer. Those questionnaires are the only factual source. On success it stores that chat and its first turn for the signed-in founder. It does not create a direction, a research job, or a finding, and it does not call Census.
 
 Request body:
 
@@ -421,7 +421,7 @@ Request body:
 
 CSRF required. Signed-in founders only.
 
-Appends one turn to the signed-in founder's chat. The model receives the earlier turns in that chat as conversation, then this prompt. The questionnaires for Paul, Nick, and Zach remain the only factual source. The chat `prompt` stays the first message. A follow-up does not create a second chat.
+Appends one turn to the signed-in founder's chat. The model receives the earlier turns in that chat as conversation, then this steer. A follow-up can ask for more ideas or narrow them. The questionnaires for Paul, Nick, and Zach remain the only factual source. The chat `prompt` stays the first message. A follow-up does not create a second chat.
 
 Request body: the same `prompt` field as `POST /api/v1/ideas`.
 
@@ -446,10 +446,10 @@ Turn:
 | --- | --- | --- |
 | `prompt` | string | That ask, after trimming |
 | `createdAt` | timestamp | When that turn was stored |
-| `factualSummary` | string | What the idea and the three stored questionnaires support |
-| `supportingEvidence` | string | The idea or questionnaire text that reading rests on |
-| `aiInterpretation` | string | The model's reading. It may relate the idea to the questionnaires. Not a verified fact |
-| `unknowns` | string | What the idea and the questionnaires do not establish |
+| `factualSummary` | string | Questionnaire facts the ideas use |
+| `supportingEvidence` | string | The questionnaire passages those facts come from |
+| `aiInterpretation` | string | The generated business ideas, labeled as generated. Not a verified fact |
+| `unknowns` | string | What the questionnaires do not establish |
 
 ### `GET /api/v1/ideas`
 

@@ -11,12 +11,12 @@ test('feature: login', async ({ browser }) => {
   await nick.page.getByLabel('Password').fill('password');
   await nick.page.getByRole('button', { name: 'Sign in' }).click();
   await expect(nick.page).toHaveURL(/\/dashboard/);
-  await expect(nick.page.getByRole('heading', { name: 'What idea should we research?' })).toBeVisible();
+  await expect(nick.page.getByRole('heading', { name: 'What should we build from the questionnaires?' })).toBeVisible();
   await nick.close();
 
   const { page, close } = await openFounder(browser);
   await signIn(page, 'ada@example.com');
   await page.goto('/dashboard');
-  await expect(page.getByRole('heading', { name: 'What idea should we research?' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'What should we build from the questionnaires?' })).toBeVisible();
   await close();
 });

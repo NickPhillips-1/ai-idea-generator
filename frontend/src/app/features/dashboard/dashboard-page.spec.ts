@@ -114,6 +114,21 @@ describe('DashboardPage', () => {
     expect(hint().textContent?.trim()).toBe(hints[0]);
   });
 
+  it('shows the text cursor when the composer is focused', () => {
+    const root = fixture.nativeElement as HTMLElement;
+    const field = root.querySelector('textarea') as HTMLTextAreaElement;
+    const hint = root.querySelector('.rotating') as HTMLElement;
+
+    field.focus();
+    fixture.detectChanges();
+
+    expect(document.activeElement).toBe(field);
+    expect(getComputedStyle(hint).visibility).toBe('hidden');
+    expect(getComputedStyle(field).cursor).toBe('text');
+    const caret = getComputedStyle(field).caretColor;
+    expect(caret === 'transparent' || caret === 'rgba(0, 0, 0, 0)').toBe(false);
+  });
+
   it('sends the idea when the arrow is clicked', () => {
     const root = fixture.nativeElement as HTMLElement;
     const send = () => root.querySelector('[aria-label="Send"]') as HTMLButtonElement;
@@ -200,7 +215,7 @@ describe('DashboardPage', () => {
     fixture.detectChanges();
 
     const note = () => root.querySelector('.activity') as HTMLElement;
-    expect(send().getAttribute('aria-label')).toBe('Researching');
+    expect(send().getAttribute('aria-label')).toBe('Generating');
     expect(send().getAttribute('aria-busy')).toBe('true');
     expect(send().querySelector('.spinner')).not.toBeNull();
     expect(root.querySelector('.activity-row .spin')).not.toBeNull();

@@ -352,11 +352,11 @@
 
       <div class="prompt-block">
         @if (!hasThread()) {
-          <h1>What idea should we research?</h1>
+          <h1>What should we build from the questionnaires?</h1>
         }
         <div class="composer">
           <label class="prompt">
-            <span class="sr">Search questionnaires</span>
+            <span class="sr">Steer</span>
             <textarea
               #prompt
               rows="1"
@@ -381,7 +381,7 @@
                 class="send"
                 [class.is-busy]="sending()"
                 [attr.aria-busy]="sending() ? true : null"
-                [attr.aria-label]="sending() ? 'Researching' : 'Send'"
+                [attr.aria-label]="sending() ? 'Generating' : 'Send'"
                 [disabled]="sending() || !draft().trim()"
                 (click)="send()"
               >
