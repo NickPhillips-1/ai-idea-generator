@@ -238,5 +238,3 @@ Across all three founders, it will then flag:
 You stay in control. You review and approve your summary before your cofounders see it. A direction can move forward when two founders are genuinely interested, even if neither has expertise in it yet.
 
 The goal isn't to find what we can already build. It's to find what we'd be excited to investigate, invent and turn into a real business.
-
-<img width="468" height="640" alt="image" src="https://github.com/user-attachments/assets/487bd903-c591-4b3f-8459-c05ca034774c" />
