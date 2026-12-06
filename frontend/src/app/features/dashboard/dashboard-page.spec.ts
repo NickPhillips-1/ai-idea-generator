@@ -1,10 +1,10 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Observable, Subject, of, throwError } from 'rxjs';
-import { LabApi, Schemas } from '../../core/api/lab-api.service';
+import { GradedReading, GradedTurn, LabApi, Schemas } from '../../core/api/lab-api.service';
 import { SessionApi } from '../../core/api/session-api.service';
 import { DashboardPage } from './dashboard-page';
 
-function turn(prompt: string, factualSummary = 'A test idea.'): Schemas['IdeaTurn'] {
+function turn(prompt: string, factualSummary = 'A test idea.'): GradedTurn {
   return {
     prompt,
     createdAt: '2026-11-23T18:00:00Z',
@@ -19,7 +19,7 @@ function chat(
   prompt: string,
   factualSummary = 'A test idea.',
   id = 'chat-1',
-): Schemas['IdeaReading'] {
+): GradedReading {
   return {
     id,
     prompt,
@@ -30,11 +30,11 @@ function chat(
 
 describe('DashboardPage', () => {
   let fixture: ComponentFixture<DashboardPage>;
-  let research: (prompt: string) => Observable<Schemas['IdeaReading']>;
-  let continueChat: (id: string, prompt: string) => Observable<Schemas['IdeaReading']>;
+  let research: (prompt: string) => Observable<GradedReading>;
+  let continueChat: (id: string, prompt: string) => Observable<GradedReading>;
   let chatPage: Schemas['IdeaChatPage'];
   let listIdeas: () => Observable<Schemas['IdeaChatPage']>;
-  let openIdea: (id: string) => Observable<Schemas['IdeaReading']>;
+  let openIdea: (id: string) => Observable<GradedReading>;
   let removeIdea: (id: string) => Observable<void>;
   const prompts: string[] = [];
   const sentModels: Array<string | undefined> = [];
@@ -114,10 +114,24 @@ describe('DashboardPage', () => {
   });
 
   it('shows the model in the composer', () => {
-    const select = fixture.nativeElement.querySelector('select.model') as HTMLSelectElement;
-    expect(select.getAttribute('aria-label')).toBe('Model');
-    expect(select.value).toBe('gpt-6.2-astra');
-    expect([...select.options].map((option) => option.textContent?.trim())).toEqual([
+    const root = fixture.nativeElement as HTMLElement;
+    const button = root.querySelector('button.model') as HTMLButtonElement;
+    expect(button.getAttribute('aria-label')).toBe('Model GPT-6.2 Astra');
+    expect(button.textContent).toContain('GPT-6.2 Astra');
+    button.click();
+    fixture.detectChanges();
+    expect(
+      [...root.querySelectorAll('.model-family')].map((node) => node.textContent?.trim()),
+    ).toEqual(['GPT-6.2', 'GPT-6.2', 'GPT-6.1', 'GPT-6.1', 'GPT-6', 'GPT-6', 'GPT-6', 'GPT-5.6']);
+    expect(
+      [...root.querySelectorAll('.model-name')].map((node) => node.textContent?.trim()),
+    ).toEqual(['Astra', 'Sol', 'Sol', 'Terra', 'Astra', 'Sol', 'Luna', 'Sol']);
+    const terra = root.querySelector('[aria-label="GPT-6.1 Terra"]') as HTMLElement;
+    expect(terra.querySelector('.model-family')?.textContent?.trim()).toBe('GPT-6.1');
+    expect(terra.querySelector('.model-name')?.textContent?.trim()).toBe('Terra');
+    expect(
+      [...root.querySelectorAll('[role="option"]')].map((option) => option.getAttribute('aria-label')),
+    ).toEqual([
       'GPT-6.2 Astra',
       'GPT-6.2 Sol',
       'GPT-6.1 Sol',
@@ -131,9 +145,9 @@ describe('DashboardPage', () => {
 
   it('keeps a model change in the composer until the next send', () => {
     const root = fixture.nativeElement as HTMLElement;
-    const select = root.querySelector('select.model') as HTMLSelectElement;
-    select.value = 'gpt-6.2-sol';
-    select.dispatchEvent(new Event('change'));
+    (root.querySelector('button.model') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    (root.querySelector('[aria-label="GPT-6.2 Sol"]') as HTMLButtonElement).click();
     fixture.detectChanges();
 
     expect(prompts).toEqual([]);
@@ -169,7 +183,7 @@ describe('DashboardPage', () => {
 
     const root = fixture.nativeElement as HTMLElement;
     const field = () => root.querySelector('textarea') as HTMLTextAreaElement;
-    const select = () => root.querySelector('select.model') as HTMLSelectElement;
+    const modelButton = () => root.querySelector('button.model') as HTMLButtonElement;
     const send = () => root.querySelector('[aria-label="Send"]') as HTMLButtonElement;
     const labels = () =>
       [...root.querySelectorAll('.turn-model')].map((node) =>
@@ -182,8 +196,9 @@ describe('DashboardPage', () => {
     send().click();
     fixture.detectChanges();
 
-    select().value = 'gpt-6.2-sol';
-    select().dispatchEvent(new Event('change'));
+    modelButton().click();
+    fixture.detectChanges();
+    (root.querySelector('[aria-label="GPT-6.2 Sol"]') as HTMLButtonElement).click();
     fixture.detectChanges();
     field().value = 'testing again';
     field().dispatchEvent(new Event('input'));
@@ -194,7 +209,78 @@ describe('DashboardPage', () => {
     expect(sentModels).toEqual(['gpt-6.2-astra', 'gpt-6.2-sol']);
     expect(labels()).toEqual(['Model GPT-6.2 Astra', 'Model GPT-6.2 Sol']);
     expect(root.querySelector('.reading h2')?.textContent?.trim()).toBe('Factual summary');
-    expect(select().value).toBe('gpt-6.2-sol');
+    expect(modelButton().getAttribute('aria-label')).toBe('Model GPT-6.2 Sol');
+  });
+
+  it('shows each grade as the idea name and one line per person', () => {
+    research = () =>
+      of({
+        ...chat('mushrooms'),
+        turns: [
+          {
+            ...turn('mushrooms'),
+            grades: [
+              {
+                idea: 'A home mushroom grow kit',
+                nick: { band: 'Insufficient', basis: 'No confirmed questionnaire answers.', citations: ['Nick Q21: agents'] },
+                paul: {
+                  band: 'Strong',
+                  basis:
+                    'Paul wants to build this, and a separate answer shows they are already close to it. Skills and time already spent do not count.',
+                  citations: ['Paul Q2: Mushrooms'],
+                },
+                zach: { band: 'Insufficient', basis: 'No confirmed questionnaire answers.', citations: [] },
+                productMarketFit: {
+                  band: 'Insufficient',
+                  basis: 'People wanting this is still unknown.',
+                  citations: [],
+                },
+                forUs: {
+                  band: 'Insufficient',
+                  basis: 'Nick Insufficient, Paul Strong, Zach Insufficient.',
+                  citations: ['Paul Q2: Mushrooms'],
+                },
+                market: {
+                  band: 'Insufficient',
+                  basis: 'No sourced market structure is on this chat.',
+                  citations: [],
+                },
+              },
+            ],
+          },
+        ],
+      });
+    const root = fixture.nativeElement as HTMLElement;
+    const field = root.querySelector('textarea') as HTMLTextAreaElement;
+    field.value = 'mushrooms';
+    field.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    (root.querySelector('[aria-label="Send"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    const text = root.textContent ?? '';
+    const grade = root.querySelector('.grade');
+    expect(grade?.querySelector('.grade-name')?.textContent?.trim()).toBe('A home mushroom grow kit');
+    expect(
+      [...(grade?.querySelectorAll('.grade-line') ?? [])].map((row) => ({
+        label: row.querySelector('dt')?.textContent?.trim(),
+        text: row.querySelector('dd')?.textContent?.trim(),
+      })),
+    ).toEqual([
+      { label: 'Nick', text: 'Has not said he wants this.' },
+      { label: 'Paul', text: 'Wants to build this and is already close to it.' },
+      { label: 'Zach', text: 'Has not said he wants this.' },
+      { label: 'Together', text: 'Only one of you, so it is not a fit for the group yet.' },
+      { label: 'Customers', text: 'No customer has asked for it yet.' },
+    ]);
+    expect(text).not.toContain('Paul: Strong');
+    expect(text).not.toContain('Paul Q2: Mushrooms');
+    expect(text).not.toContain('Product-market fit:');
+    expect(text).not.toContain('For us:');
+    expect(text).not.toContain('Market:');
+    expect(root.querySelector('.grades')).toBeNull();
+    expect(root.querySelector('[role="progressbar"]')).toBeNull();
+    expect(root.querySelector('.grade-bar')).toBeNull();
   });
 
   it('omits a blank model from the send', () => {
@@ -269,6 +355,45 @@ describe('DashboardPage', () => {
     expect((root.querySelector('textarea') as HTMLTextAreaElement).value).toBe('');
     expect(root.textContent).toContain('A test idea.');
     expect(root.textContent).toContain('This is not evidence of demand.');
+    expect(root.querySelector('.reading ul')).toBeNull();
+  });
+
+  it('renders a multi-claim summary, its evidence, and unknowns as bullets', () => {
+    research = () =>
+      of({
+        ...chat('mushrooms'),
+        turns: [
+          {
+            ...turn('mushrooms'),
+            factualSummary: 'Paul cooks to gain weight. He wants to start small.',
+            supportingEvidence:
+              "Step 1 Q5: 'I still love any kind of game and competition.' Q19: wants transferable life skills.",
+            unknowns: 'No customer interviews. Pricing is unknown.',
+          },
+        ],
+      });
+    const root = fixture.nativeElement as HTMLElement;
+    const field = root.querySelector('textarea') as HTMLTextAreaElement;
+    field.value = 'mushrooms';
+    field.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    (root.querySelector('[aria-label="Send"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    const lists = [...root.querySelectorAll('.reading ul')];
+    expect(lists).toHaveLength(3);
+    expect([...lists[0].querySelectorAll('li')].map((item) => item.textContent?.trim())).toEqual([
+      'Paul cooks to gain weight.',
+      'He wants to start small.',
+    ]);
+    expect([...lists[1].querySelectorAll('li')].map((item) => item.textContent?.trim())).toEqual([
+      "Step 1 Q5: 'I still love any kind of game and competition.'",
+      'Q19: wants transferable life skills.',
+    ]);
+    expect([...lists[2].querySelectorAll('li')].map((item) => item.textContent?.trim())).toEqual([
+      'No customer interviews.',
+      'Pricing is unknown.',
+    ]);
   });
 
   it('lists the questionnaires read for a chat as sources', () => {
@@ -316,7 +441,7 @@ describe('DashboardPage', () => {
   });
 
   it('shows a spinner and cycles status while the idea is researched', () => {
-    const pending = new Subject<Schemas['IdeaReading']>();
+    const pending = new Subject<GradedReading>();
     research = (prompt: string) => {
       prompts.push(prompt);
       return pending;
@@ -501,7 +626,7 @@ describe('DashboardPage', () => {
   });
 
   it('keeps a follow-up in the open chat', () => {
-    const pending = new Subject<Schemas['IdeaReading']>();
+    const pending = new Subject<GradedReading>();
     research = (prompt: string) => {
       prompts.push(prompt);
       chatPage = { items: [{ id: 'chat-1', prompt, createdAt: '2026-11-23T18:00:00Z' }] };
@@ -573,8 +698,8 @@ describe('DashboardPage', () => {
   });
 
   it('keeps an in-flight question on the chat that sent it', () => {
-    const first = new Subject<Schemas['IdeaReading']>();
-    const second = new Subject<Schemas['IdeaReading']>();
+    const first = new Subject<GradedReading>();
+    const second = new Subject<GradedReading>();
     chatPage = {
       items: [{ id: 'chat-fixtures', prompt: 'shop fixtures', createdAt: '2026-11-23T17:00:00Z' }],
     };

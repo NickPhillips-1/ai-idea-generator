@@ -25,13 +25,13 @@ public class IdeaController {
     @PostMapping("/api/v1/ideas")
     public IdeaReading research(@RequestBody IdeaRequest request) {
         IdeaChat chat = ideas.researchAndSave(request.prompt(), request.model());
-        return IdeaReading.from(chat, ideas.turns(chat.getId()));
+        return IdeaReading.from(chat, ideas.turns(chat.getId()), ideas);
     }
 
     @PostMapping("/api/v1/ideas/{id}/turns")
     public IdeaReading append(@PathVariable UUID id, @RequestBody IdeaRequest request) {
         IdeaChat chat = ideas.append(id, request.prompt(), request.model());
-        return IdeaReading.from(chat, ideas.turns(chat.getId()));
+        return IdeaReading.from(chat, ideas.turns(chat.getId()), ideas);
     }
 
     @GetMapping("/api/v1/ideas")
@@ -42,7 +42,7 @@ public class IdeaController {
 
     @GetMapping("/api/v1/ideas/{id}")
     public IdeaReading get(@PathVariable UUID id) {
-        return IdeaReading.from(ideas.get(id), ideas.turns(id));
+        return IdeaReading.from(ideas.get(id), ideas.turns(id), ideas);
     }
 
     @DeleteMapping("/api/v1/ideas/{id}")
@@ -61,9 +61,10 @@ public class IdeaController {
             String supportingEvidence,
             String aiInterpretation,
             String unknowns,
-            String model
+            String model,
+            List<IdeaGrade> grades
     ) {
-        static IdeaTurn from(IdeaChatTurn turn) {
+        static IdeaTurn from(IdeaChatTurn turn, List<IdeaGrade> grades) {
             return new IdeaTurn(
                     turn.getPrompt(),
                     turn.getCreatedAt(),
@@ -71,7 +72,8 @@ public class IdeaController {
                     turn.getSupportingEvidence(),
                     turn.getAiInterpretation(),
                     turn.getUnknowns(),
-                    turn.getModel()
+                    turn.getModel(),
+                    grades
             );
         }
     }
@@ -82,12 +84,14 @@ public class IdeaController {
             Instant createdAt,
             List<IdeaTurn> turns
     ) {
-        static IdeaReading from(IdeaChat chat, List<IdeaChatTurn> turns) {
+        static IdeaReading from(IdeaChat chat, List<IdeaChatTurn> turns, IdeaService ideas) {
             return new IdeaReading(
                     chat.getId(),
                     chat.getPrompt(),
                     chat.getCreatedAt(),
-                    turns.stream().map(IdeaTurn::from).toList()
+                    turns.stream()
+                            .map(turn -> IdeaTurn.from(turn, ideas.grade(turn.getAiInterpretation())))
+                            .toList()
             );
         }
     }

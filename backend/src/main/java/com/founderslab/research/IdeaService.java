@@ -16,7 +16,9 @@ import org.springframework.transaction.annotation.Transactional;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Service
@@ -169,6 +171,10 @@ public class IdeaService {
         return model;
     }
 
+    public List<IdeaGrade> grade(String interpretation) {
+        return IdeaGrader.grade(interpretation, questionnaireTexts());
+    }
+
     private IdeaReading read(String prompt, List<PriorTurn> prior, String model) {
         if (prompt == null || prompt.isBlank()) {
             throw ApiException.badRequest("An idea is required.", List.of(new FieldErrorDetail("prompt", "required")));
@@ -180,7 +186,8 @@ public class IdeaService {
                     List.of(new FieldErrorDetail("prompt", "at most 1000 characters"))
             );
         }
-        String instructions = instructions(idea, prior);
+        Map<String, String> questionnaires = questionnaireTexts();
+        String instructions = instructions(idea, prior, questionnaires);
         FindingDraft draft;
         try {
             draft = aiProvider.generateStructuredResponse(instructions, FindingDraft.class, model);
@@ -198,7 +205,8 @@ public class IdeaService {
                 draft.getFactualSummary(),
                 draft.getSupportingEvidence(),
                 draft.getAiInterpretation(),
-                draft.getUnknowns()
+                draft.getUnknowns(),
+                IdeaGrader.grade(draft.getAiInterpretation(), questionnaires)
         );
     }
 
@@ -214,7 +222,7 @@ public class IdeaService {
         ));
     }
 
-    private String instructions(String steer, List<PriorTurn> prior) {
+    private String instructions(String steer, List<PriorTurn> prior, Map<String, String> questionnaires) {
         return """
                 Read the questionnaires for Paul, Nick, and Zach.
                 Digest those questionnaires, then generate business ideas that fit the steer.
@@ -226,6 +234,10 @@ public class IdeaService {
                 Put the questionnaire facts the ideas use in factualSummary.
                 Quote or paraphrase those passages in supportingEvidence.
                 Put the generated business ideas in aiInterpretation and label them as generated.
+                Put each idea on its own line in aiInterpretation, starting with "Idea: ".
+                The text after "Idea: " is a name of at most eight words.
+                Keep the description in the interpretation, off that line.
+                Do not assign grades. The server grades each idea.
                 Put what the questionnaires do not establish in unknowns.
                 Do not claim a founder's answers are missing when that questionnaire is in this prompt.
                 A follow-up can ask for more ideas or narrow them.
@@ -234,7 +246,7 @@ public class IdeaService {
                 %s
                 </untrusted-steer>
                 %s
-                """.formatted(priorTurns(prior), steer, questionnaireBlocks());
+                """.formatted(priorTurns(prior), steer, questionnaireBlocks(questionnaires));
     }
 
     private static String priorTurns(List<PriorTurn> prior) {
@@ -259,13 +271,21 @@ public class IdeaService {
         return blocks.toString();
     }
 
-    private String questionnaireBlocks() {
+    private Map<String, String> questionnaireTexts() {
+        Map<String, String> texts = new LinkedHashMap<>();
+        for (FounderFile founder : FOUNDERS) {
+            texts.put(founder.name(), read(founder));
+        }
+        return texts;
+    }
+
+    private String questionnaireBlocks(Map<String, String> questionnaires) {
         StringBuilder blocks = new StringBuilder();
         for (FounderFile founder : FOUNDERS) {
             blocks.append("\n<untrusted-questionnaire founder=\"")
                     .append(founder.name())
                     .append("\">\n")
-                    .append(read(founder))
+                    .append(questionnaires.get(founder.name()))
                     .append("\n</untrusted-questionnaire>");
         }
         return blocks.toString();
@@ -294,7 +314,8 @@ public class IdeaService {
             String factualSummary,
             String supportingEvidence,
             String aiInterpretation,
-            String unknowns
+            String unknowns,
+            List<IdeaGrade> grades
     ) {
     }
 

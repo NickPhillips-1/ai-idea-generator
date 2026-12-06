@@ -76,7 +76,7 @@ The dashboard does not start this job. `LabApi` can GET `/api/v1/research-jobs/{
 
 On startup the dashboard reads `founderslab.directionId` from session storage. When the key is present it loads findings once. No feature calls `setDirectionId`.
 
-Idea chat is a separate call. The dashboard posts `/api/v1/ideas` and `/api/v1/ideas/{id}/turns` and waits on that response. Those routes do not insert a `research_job`.
+Idea chat is a separate call. The dashboard posts `/api/v1/ideas` and `/api/v1/ideas/{id}/turns` and waits on that response. Those routes do not insert a `research_job`. The response carries the grades in [Idea grades](#idea-grades).
 
 The browser does not receive `CENSUS_API_KEY` or `AI_API_KEY`.
 
@@ -197,6 +197,14 @@ The flow's cancel section is the behavior. There is no cancel route. A stored `C
 `ResearchPathTest` supplies a `ResearchSourceAdapter` and an `AIProvider` that return fixed objects. Those stand-ins do not call Census or a model provider. The test expects one `UNREVIEWED` finding tied to a source.
 
 `FOUNDERSLAB_E2E_FIXTURES=true` selects `FixtureCensusAdapter` and `FixtureAiProvider`, so Playwright does not call live Census or a paid model. CI sets that flag. A run with the flag off and a real `AI_API_KEY` uses `OpenAiProvider`.
+
+## Idea grades
+
+Idea chat does not insert a finding and does not call Census. `POST /api/v1/ideas`, `POST /api/v1/ideas/{id}/turns`, and `GET /api/v1/ideas/{id}` build `grades` while writing the response. `IdeaService.grade` calls `IdeaGrader` with that turn's `aiInterpretation` and the questionnaire files for Paul, Nick, and Zach. `GET /api/v1/ideas` does not include `grades`.
+
+Each grade item has `idea`, `nick`, `paul`, `zach`, `productMarketFit`, `forUs`, and `market`. `idea` is the short name: a leading `Generated` label and its dash are dropped, and only the first eight words are graded. Each grade has `band`, `basis`, and `citations`. The bands are Strong, Moderate, Weak, and Insufficient. The rules are sections 14–17 of [EVALUATION_CRITERIA.md](EVALUATION_CRITERIA.md). The dashboard shows that name and one line each for Nick, Paul, and Zach on the idea turn, then whether the group fits and whether a customer has asked for it.
+
+The Census worker does not emit these fields. A finding whose only source is County Business Patterns cannot be a Strong product-market fit grade. On the idea routes the fit band is Insufficient, because the questionnaires show founder pull and not a user who wants the product. The grades are computed, not stored. They are not `verification_status` and they do not authorize ADVANCE.
 
 ## What this document does not do
 
