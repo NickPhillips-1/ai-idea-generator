@@ -9,6 +9,12 @@ test('feature: idea-model', async ({ browser }) => {
     page.getByRole('heading', { name: 'What should we build from the questionnaires?' }),
   ).toBeVisible();
 
+  const sidebar = page.getByRole('complementary', { name: 'Sidebar' });
+  await expect(sidebar.getByRole('heading', { name: 'Docs' })).toBeVisible();
+  await expect(sidebar.getByRole('button', { name: 'Evaluation criteria' })).toBeVisible();
+  await expect(sidebar.getByRole('button', { name: 'Alignment finder' })).toBeVisible();
+  await expect(sidebar.getByRole('button', { name: 'Research pipeline' })).toBeVisible();
+
   const model = page.getByRole('button', { name: /^Model / });
   await expect(model).toHaveAccessibleName('Model GPT-6.2 Astra');
   await page.getByLabel('Steer').fill('hey test');
@@ -24,6 +30,16 @@ test('feature: idea-model', async ({ browser }) => {
   await expect(readings.nth(0).getByText('Has not said he wants this.')).toHaveCount(3);
   await expect(readings.nth(0).getByText('No customer has asked for it yet.')).toBeVisible();
   await expect(page.getByRole('progressbar')).toHaveCount(0);
+
+  const sources = page.getByRole('complementary', { name: 'Sources' });
+  await sources
+    .getByRole('button', { name: 'Alignment finder document, Paul_Step_2_Alignment_Finder.md' })
+    .click();
+  await expect(page.getByRole('heading', { name: 'Alignment finder' })).toBeVisible();
+  await expect(
+    page.getByText('Identify meaningful connections among the genuine interests'),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
 
   await model.click();
   await page.getByRole('option', { name: 'GPT-6.2 Sol', exact: true }).click();

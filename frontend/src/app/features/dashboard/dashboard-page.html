@@ -113,6 +113,41 @@
           </ul>
         </section>
 
+        <section aria-labelledby="docs-heading">
+          <h2 id="docs-heading">Docs</h2>
+          <ul class="sidebar-list">
+            @for (item of visibleDocuments(); track item.id) {
+              <li>
+                <button
+                  type="button"
+                  (click)="selectQuestionnaire(item.id)"
+                  [attr.aria-pressed]="selectedId() === item.id"
+                >
+                  <svg class="file" viewBox="0 0 24 24" aria-hidden="true">
+                    <path
+                      d="M7.25 3.75h6.15L18.25 8.6V19.5a1.5 1.5 0 0 1-1.5 1.5h-9.5a1.5 1.5 0 0 1-1.5-1.5V5.25a1.5 1.5 0 0 1 1.5-1.5z"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.6"
+                      stroke-linejoin="round"
+                    />
+                    <path
+                      d="M13.25 3.9V8.6h4.85"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.6"
+                      stroke-linejoin="round"
+                    />
+                  </svg>
+                  <span>{{ item.name }}</span>
+                </button>
+              </li>
+            } @empty {
+              <li class="empty">No matches.</li>
+            }
+          </ul>
+        </section>
+
         <section aria-labelledby="recents-heading">
           <h2 id="recents-heading">Recents</h2>
           @if (chatsError()) {
@@ -124,7 +159,12 @@
             <ul class="sidebar-list">
               @for (chat of visibleChats(); track chat.id) {
                 <li class="recent" [class.is-confirming]="pendingDelete()?.id === chat.id">
-                  @if (pendingDelete()?.id === chat.id) {
+                  @if (deletingId() === chat.id) {
+                    <div class="confirm is-deleting" role="status">
+                      <span class="spin" aria-hidden="true"></span>
+                      <p>Deleting the chat.</p>
+                    </div>
+                  } @else if (pendingDelete()?.id === chat.id) {
                     <div class="confirm" role="group" aria-label="Are you sure?">
                       <p>Are you sure?</p>
                       <button type="button" (click)="cancelDelete()">Cancel</button>
@@ -276,8 +316,19 @@
 
     <div class="stage-body">
       @if (hasThread()) {
-        <div class="thread" #thread (scroll)="placeThumb()">
+        <div
+          class="thread"
+          #thread
+          (scroll)="placeThumb()"
+          [attr.aria-busy]="loadingChat() || deletingOpen() ? 'true' : null"
+        >
           <div class="thread-column">
+            @if (deletingOpen()) {
+              <div class="activity-row chat-loading">
+                <span class="spin" aria-hidden="true"></span>
+                <p class="note" aria-live="polite">Deleting the chat.</p>
+              </div>
+            } @else {
             @for (turn of turns(); track $index) {
               <p class="user-turn">{{ turn.prompt }}</p>
               <article class="reading">
@@ -340,14 +391,21 @@
                   }
                 }
                 @if (turn.model) {
-                  <p class="turn-model"><span class="sr">Model </span>{{ modelLabel(turn.model) }}</p>
+                  <p class="turn-model">
+                    <span class="sr">Model </span>{{ modelLabel(turn.model) }}
+                  </p>
                 }
               </article>
             }
             @if (pendingPrompt()) {
               <p class="user-turn">{{ pendingPrompt() }}</p>
             }
-            @if (sending()) {
+            @if (loadingChat()) {
+              <div class="activity-row chat-loading">
+                <span class="spin" aria-hidden="true"></span>
+                <p class="note" aria-live="polite">Loading the chat.</p>
+              </div>
+            } @else if (sending()) {
               <div class="activity-row">
                 <span class="spin" aria-hidden="true"></span>
                 <p class="note activity" aria-live="polite" (animationiteration)="nextStatus()">
@@ -362,18 +420,20 @@
                 <app-finding-review [findings]="findings()" />
               </div>
             }
+            }
           </div>
         </div>
       }
-      @if (sending() || reading()) {
+      @if (sending() || reading() || loadingChat()) {
         <aside class="sources" aria-labelledby="sources-heading">
           <h2 id="sources-heading">Sources</h2>
           <ul>
-            @for (item of questionnaires; track item.id) {
+            @for (item of sourceItems; track item.id) {
               <li>
                 <button
                   type="button"
-                  [attr.aria-label]="item.name + ' questionnaire, ' + item.file"
+                  class="source-item"
+                  [attr.aria-label]="sourceLabel(item)"
                   (click)="selectQuestionnaire(item.id)"
                 >
                   <svg class="file" viewBox="0 0 24 24" aria-hidden="true">
@@ -566,11 +626,25 @@
           <div class="popup-body">
             @if (selectedCopy(); as copy) {
               @if (copy.status === 'loading') {
-                <p class="note">Loading {{ item.name }}'s questionnaire.</p>
+                <p class="note">
+                  @if (item.kind === 'questionnaire') {
+                    Loading {{ item.name }}'s questionnaire.
+                  } @else {
+                    Loading {{ item.name }}.
+                  }
+                </p>
               } @else if (copy.status === 'missing') {
-                <p class="note">{{ item.name }}'s questionnaire could not be loaded.</p>
+                <p class="note">
+                  @if (item.kind === 'questionnaire') {
+                    {{ item.name }}'s questionnaire could not be loaded.
+                  } @else {
+                    {{ item.name }} could not be loaded.
+                  }
+                </p>
               } @else if (!copy.text.trim()) {
-                <p class="note">No answers yet.</p>
+                <p class="note">
+                  {{ item.kind === 'questionnaire' ? 'No answers yet.' : 'This document is empty.' }}
+                </p>
               } @else {
                 <pre class="answers">{{ copy.text }}</pre>
               }

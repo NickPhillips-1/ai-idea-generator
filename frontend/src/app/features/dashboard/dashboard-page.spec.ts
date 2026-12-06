@@ -409,18 +409,21 @@ describe('DashboardPage', () => {
 
     const sources = () => root.querySelector('.sources') as HTMLElement;
     const labels = () =>
-      [...sources().querySelectorAll('button')].map((button) =>
+      [...sources().querySelectorAll('.source-item')].map((button) =>
         [...button.querySelectorAll('.source-name, .source-file')]
           .map((node) => node.textContent?.trim())
           .join(' '),
       );
-    expect(sources().querySelector('h2')?.textContent?.trim()).toBe('Sources');
+    expect(sources().querySelector('#sources-heading')?.textContent?.trim()).toBe('Sources');
     expect(labels()).toEqual([
       'Paul Paul_Questionnaire.md',
       'Nick Nick_Questionnaire.md',
       'Zach Zach_Questionnaire.md',
+      'Evaluation criteria EVALUATION_CRITERIA.md',
+      'Alignment finder Paul_Step_2_Alignment_Finder.md',
+      'Research pipeline RESEARCH_PIPELINE.md',
     ]);
-    expect(sources().querySelector('button')?.getAttribute('aria-label')).toBe(
+    expect(sources().querySelector('.source-item')?.getAttribute('aria-label')).toBe(
       'Paul questionnaire, Paul_Questionnaire.md',
     );
 
@@ -430,7 +433,7 @@ describe('DashboardPage', () => {
       };
     }
 
-    (sources().querySelector('button') as HTMLButtonElement).click();
+    (sources().querySelector('.source-item') as HTMLButtonElement).click();
     fixture.detectChanges();
 
     expect(root.querySelector('#questionnaire-title')?.textContent?.trim()).toBe('Paul');
@@ -544,6 +547,68 @@ describe('DashboardPage', () => {
     expect(names).toEqual(['Paul']);
   });
 
+  it('lists the docs from docs/ai in the sidebar and in sources', () => {
+    const root = fixture.nativeElement as HTMLElement;
+    const docs = root.querySelector('#docs-heading');
+    const questionnaires = root.querySelector('#questionnaires-heading');
+    const recents = root.querySelector('#recents-heading');
+    expect(docs?.textContent?.trim()).toBe('Docs');
+    expect(
+      questionnaires &&
+        docs &&
+        questionnaires.compareDocumentPosition(docs) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      docs && recents && docs.compareDocumentPosition(recents) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    const docNames = () =>
+      [...(docs?.closest('section')?.querySelectorAll('button') ?? [])].map((button) =>
+        button.textContent?.trim(),
+      );
+    expect(docNames()).toEqual(['Evaluation criteria', 'Alignment finder', 'Research pipeline']);
+
+    const search = root.querySelector('.sidebar-search input') as HTMLInputElement;
+    search.value = 'alignment';
+    search.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(docNames()).toEqual(['Alignment finder']);
+
+    search.value = '';
+    search.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    const field = root.querySelector('textarea') as HTMLTextAreaElement;
+    field.value = 'Test';
+    field.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    (root.querySelector('[aria-label="Send"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    const sources = root.querySelector('.sources') as HTMLElement;
+    expect(sources.querySelector('.source-item')?.getAttribute('aria-label')).toBe(
+      'Paul questionnaire, Paul_Questionnaire.md',
+    );
+    const alignment = [...sources.querySelectorAll('.source-item')].find(
+      (button) =>
+        button.getAttribute('aria-label') ===
+        'Alignment finder document, Paul_Step_2_Alignment_Finder.md',
+    ) as HTMLButtonElement;
+    expect(alignment).toBeTruthy();
+
+    if (typeof HTMLDialogElement.prototype.showModal !== 'function') {
+      HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
+        this.setAttribute('open', '');
+      };
+    }
+
+    alignment.click();
+    fixture.detectChanges();
+    expect(root.querySelector('#questionnaire-title')?.textContent?.trim()).toBe(
+      'Alignment finder',
+    );
+  });
+
   it('lists recent chats, filters them, and opens one', () => {
     chatPage = {
       items: [
@@ -600,6 +665,68 @@ describe('DashboardPage', () => {
     expect(recents().querySelector('[aria-pressed="true"]')).toBeNull();
     expect(root.querySelector('.thread')).toBeNull();
     expect((root.querySelector('textarea') as HTMLTextAreaElement).value).toBe('');
+  });
+
+  it('keeps the thread layout while another chat loads', async () => {
+    const pending = new Subject<GradedReading>();
+    chatPage = {
+      items: [
+        { id: 'chat-mushrooms', prompt: 'mushrooms', createdAt: '2026-11-23T18:00:00Z' },
+        { id: 'chat-fixtures', prompt: 'shop fixtures', createdAt: '2026-11-23T17:00:00Z' },
+      ],
+    };
+    openIdea = (id: string) => {
+      if (id === 'chat-fixtures') {
+        return pending;
+      }
+      return of(chat('mushrooms', 'Mushrooms grow in the dark.', id));
+    };
+
+    const page = TestBed.createComponent(DashboardPage);
+    page.detectChanges();
+    const root = page.nativeElement as HTMLElement;
+    const recents = () => root.querySelector('[aria-labelledby="recents-heading"]') as HTMLElement;
+    const open = (label: string) =>
+      (
+        [...recents().querySelectorAll('button:not(.delete-chat)')].find(
+          (button) => button.textContent?.trim() === label,
+        ) as HTMLButtonElement
+      ).click();
+
+    open('mushrooms');
+    page.detectChanges();
+    expect(root.querySelector('.home')?.classList.contains('has-thread')).toBe(true);
+    expect(root.textContent).toContain('Mushrooms grow in the dark.');
+    expect(root.querySelector('.sources')).not.toBeNull();
+
+    open('shop fixtures');
+    page.detectChanges();
+
+    expect(root.querySelector('.home')?.classList.contains('has-thread')).toBe(true);
+    expect(root.querySelector('h1')).toBeNull();
+    expect(root.querySelector('.thread')).not.toBeNull();
+    expect(root.querySelector('.thread')?.getAttribute('aria-busy')).toBe('true');
+    expect(root.querySelector('.thread .spin')).not.toBeNull();
+    expect(root.querySelector('.chat-loading')?.textContent).toContain('Loading the chat.');
+    expect(root.querySelector('.user-turn')).toBeNull();
+    expect(root.textContent).not.toContain('Mushrooms grow in the dark.');
+    expect(root.querySelector('.sources')).not.toBeNull();
+    expect(root.textContent).not.toContain('What should we build from the questionnaires?');
+
+    pending.next(chat('shop fixtures', 'Fixtures hold merchandise.', 'chat-fixtures'));
+    page.detectChanges();
+
+    expect(root.querySelector('.thread')?.getAttribute('aria-busy')).toBe('true');
+    expect(root.querySelector('.chat-loading')?.textContent).toContain('Loading the chat.');
+    expect(root.textContent).not.toContain('Fixtures hold merchandise.');
+
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    page.detectChanges();
+
+    expect(root.querySelector('.thread')?.getAttribute('aria-busy')).toBeNull();
+    expect(root.querySelector('.chat-loading')).toBeNull();
+    expect(root.querySelector('.user-turn')?.textContent?.trim()).toBe('shop fixtures');
+    expect(root.textContent).toContain('Fixtures hold merchandise.');
   });
 
   it('adds a sent idea to recents', () => {
@@ -697,7 +824,7 @@ describe('DashboardPage', () => {
     expect(continued).toEqual(['chat-1:testing again']);
   });
 
-  it('keeps an in-flight question on the chat that sent it', () => {
+  it('keeps an in-flight question on the chat that sent it', async () => {
     const first = new Subject<GradedReading>();
     const second = new Subject<GradedReading>();
     chatPage = {
@@ -784,13 +911,17 @@ describe('DashboardPage', () => {
 
     (recents().querySelector('button:not(.delete-chat)') as HTMLButtonElement).click();
     page.detectChanges();
+    expect(root.querySelector('.chat-loading')?.textContent).toContain('Loading the chat.');
+
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    page.detectChanges();
 
     expect(userTurns()).toEqual(['Testing']);
     expect(root.textContent).toContain('A fresh idea.');
     expect(root.querySelector('.activity')).toBeNull();
   });
 
-  it('deletes a recent chat and closes it when that chat is open', () => {
+  it('deletes a recent chat and closes it when that chat is open', async () => {
     chatPage = {
       items: [
         { id: 'chat-mushrooms', prompt: 'mushrooms', createdAt: '2026-11-23T18:00:00Z' },
@@ -822,6 +953,15 @@ describe('DashboardPage', () => {
     expect(root.querySelector('.user-turn')?.textContent?.trim()).toBe('mushrooms');
 
     (root.querySelector('.confirm-yes') as HTMLButtonElement).click();
+    page.detectChanges();
+
+    expect(root.querySelector('.is-deleting')?.textContent).toContain('Deleting the chat.');
+    expect(root.querySelector('.thread .chat-loading')?.textContent).toContain('Deleting the chat.');
+    expect(root.querySelector('.thread')?.getAttribute('aria-busy')).toBe('true');
+    expect(root.querySelector('.user-turn')).toBeNull();
+    expect(recents().querySelectorAll('.recent').length).toBe(2);
+
+    await new Promise((resolve) => setTimeout(resolve, 200));
     page.detectChanges();
 
     expect(removed).toEqual(['chat-mushrooms']);
@@ -859,7 +999,7 @@ describe('DashboardPage', () => {
     expect(root.querySelector('.user-turn')?.textContent?.trim()).toBe('mushrooms');
   });
 
-  it('keeps the chat when delete fails', () => {
+  it('keeps the chat when delete fails', async () => {
     chatPage = {
       items: [{ id: 'chat-mushrooms', prompt: 'mushrooms', createdAt: '2026-11-23T18:00:00Z' }],
     };
@@ -873,6 +1013,10 @@ describe('DashboardPage', () => {
     (recents.querySelector('[aria-label="Delete mushrooms"]') as HTMLButtonElement).click();
     page.detectChanges();
     (root.querySelector('.confirm-yes') as HTMLButtonElement).click();
+    page.detectChanges();
+    expect(recents.querySelector('.is-deleting')?.textContent).toContain('Deleting the chat.');
+
+    await new Promise((resolve) => setTimeout(resolve, 200));
     page.detectChanges();
 
     expect(recents.querySelectorAll('.recent').length).toBe(1);

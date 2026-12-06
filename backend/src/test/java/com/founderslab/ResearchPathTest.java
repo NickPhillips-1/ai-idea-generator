@@ -90,6 +90,7 @@ class ResearchPathTest {
 
         String adaQuestionnaire = submit("ada@example.com");
         String graceQuestionnaire = submit("grace@example.com");
+        int promptsAtAlignment = ai.prompts.size();
 
         String alignmentId = mockMvc.perform(post("/api/v1/alignments/generate")
                         .with(founder("ada@example.com"))
@@ -100,6 +101,14 @@ class ResearchPathTest {
                 .andExpect(jsonPath("$.status").value("READY"))
                 .andReturn().getResponse().getContentAsString();
         alignmentId = alignmentId.replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+        String alignmentPrompt = ai.prompts.get(promptsAtAlignment);
+        org.junit.jupiter.api.Assertions.assertTrue(alignmentPrompt.contains("# Founders Lab — Paul Step 2: AI Alignment Finder"));
+        org.junit.jupiter.api.Assertions.assertTrue(alignmentPrompt.contains("Trusted writing rules from docs/ai/Paul_Step_2_Alignment_Finder.md. This file is not a founder answer."));
+        org.junit.jupiter.api.Assertions.assertTrue(alignmentPrompt.contains("If aiInterpretation applies a rule from docs/ai/Paul_Step_2_Alignment_Finder.md, cite that path there."));
+        org.junit.jupiter.api.Assertions.assertTrue(alignmentPrompt.contains("retail fixtures"));
+        org.junit.jupiter.api.Assertions.assertTrue(alignmentPrompt.contains("<untrusted-questionnaire id=\"" + adaQuestionnaire + "\">"));
+        org.junit.jupiter.api.Assertions.assertTrue(alignmentPrompt.contains("<untrusted-questionnaire id=\"" + graceQuestionnaire + "\">"));
+        org.junit.jupiter.api.Assertions.assertFalse(alignmentPrompt.contains("Questionnaire@"));
 
         String directionId = mockMvc.perform(post("/api/v1/directions")
                         .with(founder("ada@example.com"))
@@ -119,7 +128,17 @@ class ResearchPathTest {
                 .andExpect(status().isAccepted())
                 .andExpect(jsonPath("$.status").value("PENDING"));
 
+        int promptsBeforeCensus = ai.prompts.size();
         worker.execute(worker.claim());
+        String censusPrompt = ai.prompts.get(promptsBeforeCensus);
+        org.junit.jupiter.api.Assertions.assertTrue(censusPrompt.contains("# Evidence Bar and Evaluation Criteria"));
+        org.junit.jupiter.api.Assertions.assertTrue(censusPrompt.contains("# Research pipeline"));
+        org.junit.jupiter.api.Assertions.assertTrue(censusPrompt.contains("Trusted writing rules from docs/ai/EVALUATION_CRITERIA.md. This file is not a founder answer."));
+        org.junit.jupiter.api.Assertions.assertTrue(censusPrompt.contains("Trusted writing rules from docs/ai/RESEARCH_PIPELINE.md. This file is not a founder answer."));
+        org.junit.jupiter.api.Assertions.assertTrue(censusPrompt.contains("If the draft applies a rule from docs/ai/EVALUATION_CRITERIA.md or docs/ai/RESEARCH_PIPELINE.md, cite that path beside the claim."));
+        org.junit.jupiter.api.Assertions.assertTrue(censusPrompt.contains("Census payload numbers are cited from the payload, not from the docs."));
+        org.junit.jupiter.api.Assertions.assertTrue(censusPrompt.contains("[[\"NAME\",\"ESTAB\"],[\"California\",\"100\"]]"));
+        org.junit.jupiter.api.Assertions.assertTrue(censusPrompt.contains("Summarize only this Census payload. Do not invent sources."));
 
         String findings = mockMvc.perform(get("/api/v1/directions/" + directionId + "/findings").with(founder("ada@example.com")))
                 .andExpect(status().isOk())

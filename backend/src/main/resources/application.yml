@@ -41,6 +41,8 @@ server:
 founderslab:
   questionnaires:
     dir: ${QUESTIONNAIRES_DIR:../questionaires}
+  docs:
+    dir: ${DOCS_DIR:../docs}
   auth:
     email-allowlist: ${FOUNDER_EMAIL_ALLOWLIST:}
   e2e:

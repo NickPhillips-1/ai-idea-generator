@@ -78,6 +78,8 @@ On startup the dashboard reads `founderslab.directionId` from session storage. W
 
 Idea chat is a separate call. The dashboard posts `/api/v1/ideas` and `/api/v1/ideas/{id}/turns` and waits on that response. Those routes do not insert a `research_job`. The response carries the grades in [Idea grades](#idea-grades).
 
+The idea prompt includes the full text of `docs/ai/EVALUATION_CRITERIA.md` as trusted writing rules. The three questionnaire files are the only source of founder facts. The model cites `docs/ai/EVALUATION_CRITERIA.md` only when a sentence uses a rule from that file. A missing or empty copy of that file fails the request before the model is called. `IdeaGrader` still assigns the bands.
+
 The browser does not receive `CENSUS_API_KEY` or `AI_API_KEY`.
 
 ### 2. The server accepts the job
@@ -119,7 +121,7 @@ A process-wide limit on `/api/` can also return `429` before `start` runs. The d
 
 `select id from research_job where status = 'PENDING' order by created_at for update skip locked limit 1`
 
-It sets that row to `RUNNING`, sets `started_at`, and adds 1 to `attempt_count`. The row lock ends when the claim transaction commits. `execute` then calls the adapter and the provider.
+It sets that row to `RUNNING`, sets `started_at`, and adds 1 to `attempt_count`. The row lock ends when the claim transaction commits. `execute` reads `docs/ai/EVALUATION_CRITERIA.md` and `docs/ai/RESEARCH_PIPELINE.md`, then calls the adapter and the provider.
 
 ### 7. Census, the model, then the rows
 
@@ -127,19 +129,20 @@ It sets that row to `RUNNING`, sets `started_at`, and adds 1 to `attempt_count`.
 
 On the success path it does the following:
 
-1. Load `base_url` for the job's approved source id.
-2. Call `ResearchSourceAdapter.collect` with that URL and the stored year, NAICS, and state.
-3. Call the two-argument `AIProvider.generateStructuredResponse`. The prompt is `Summarize only this Census payload. Do not invent sources.` plus a newline and the payload.
-4. Reject the draft when Bean Validation reports a blank `factualSummary`, `supportingEvidence`, `aiInterpretation`, or `unknowns`.
-5. Append `ResearchSourceAdapter.CENSUS_LIMIT` when `unknowns` does not already contain it.
-6. Insert `research_source`, then `research_finding`.
-7. Set the job to `SUCCEEDED` and set `completed_at`. Leave `token_usage` and `estimated_cost` unset.
+1. Read `docs/ai/EVALUATION_CRITERIA.md` and `docs/ai/RESEARCH_PIPELINE.md`. A missing or empty file fails the attempt in the existing catch. Census and the model are not called.
+2. Load `base_url` for the job's approved source id.
+3. Call `ResearchSourceAdapter.collect` with that URL and the stored year, NAICS, and state.
+4. Call the two-argument `AIProvider.generateStructuredResponse`. The prompt places a citation instruction beside those files, then says `Summarize only this Census payload. Do not invent sources.`, then passes the Census payload as untrusted data. That payload is the only evidence for establishment counts. The model cites a doc path only when the draft uses a rule from that doc.
+5. Reject the draft when Bean Validation reports a blank `factualSummary`, `supportingEvidence`, `aiInterpretation`, or `unknowns`.
+6. Append `ResearchSourceAdapter.CENSUS_LIMIT` when `unknowns` does not already contain it.
+7. Insert `research_source`, then `research_finding`.
+8. Set the job to `SUCCEEDED` and set `completed_at`. Leave `token_usage` and `estimated_cost` unset.
 
 `research_source.request` is the job's source config JSON. `original_reference` is the public Census URL from the adapter. `payload_hash` is the hash from the adapter. `retrieved_at` is the insert time.
 
 `research_finding.research_source_id` points at that new source row. The `ResearchFinding` constructor sets `verification_status` to `UNREVIEWED`. The model draft has no verification field.
 
-A Census failure, a validation failure, and a model failure share one catch. The job stores `exception.getMessage()`. The worker does not redact that message and does not write a log line. When `attempt_count` is 3 or more, the status becomes `FAILED` and `completed_at` is set. Otherwise the status returns to `PENDING`, and a later poll can claim the same job. `claim` increments the count before `execute`, so the third failure is the terminal one.
+A missing or empty writing-rule file, a Census failure, a validation failure, and a model failure share one catch. The job stores `exception.getMessage()`. The worker does not redact that message and does not write a log line. When `attempt_count` is 3 or more, the status becomes `FAILED` and `completed_at` is set. Otherwise the status returns to `PENDING`, and a later poll can claim the same job. `claim` increments the count before `execute`, so the third failure is the terminal one.
 
 ### 8. Cancel
 
@@ -187,7 +190,8 @@ The flow's cancel section is the behavior. There is no cancel route. A stored `C
 - The Census adapter appends the Census key to the outbound URI. `original_reference` omits that parameter. `research_source.request` stores the source config, not that URI.
 - `execute` stores the exception message with no redaction step.
 - The worker calls `ResearchSourceAdapter` with the catalog base URL and the fixed query fields.
-- The prompt is one application sentence plus the Census payload.
+- The prompt includes `docs/ai/EVALUATION_CRITERIA.md` and `docs/ai/RESEARCH_PIPELINE.md` as trusted writing rules, then the summarize sentence, then the Census payload.
+- The model cites one of those paths only when the draft uses a rule from that file.
 - A finding is inserted only after Bean Validation, and only with the `research_source` row from that attempt.
 - The application sets `verification_status` to `UNREVIEWED`.
 - A successful finding's `unknowns` contains `ResearchSourceAdapter.CENSUS_LIMIT`, from the model text or from the append in `execute`.
@@ -200,7 +204,7 @@ The flow's cancel section is the behavior. There is no cancel route. A stored `C
 
 ## Idea grades
 
-Idea chat does not insert a finding and does not call Census. `POST /api/v1/ideas`, `POST /api/v1/ideas/{id}/turns`, and `GET /api/v1/ideas/{id}` build `grades` while writing the response. `IdeaService.grade` calls `IdeaGrader` with that turn's `aiInterpretation` and the questionnaire files for Paul, Nick, and Zach. `GET /api/v1/ideas` does not include `grades`.
+Idea chat does not insert a finding and does not call Census. `POST /api/v1/ideas`, `POST /api/v1/ideas/{id}/turns`, and `GET /api/v1/ideas/{id}` build `grades` while writing the response. `IdeaService.grade` calls `IdeaGrader` with that turn's `aiInterpretation` and the questionnaire files for Paul, Nick, and Zach. The chat prompt also includes `docs/ai/EVALUATION_CRITERIA.md` as writing rules. The model cites that path only when the draft uses it. `GET /api/v1/ideas` does not include `grades`.
 
 Each grade item has `idea`, `nick`, `paul`, `zach`, `productMarketFit`, `forUs`, and `market`. `idea` is the short name: a leading `Generated` label and its dash are dropped, and only the first eight words are graded. Each grade has `band`, `basis`, and `citations`. The bands are Strong, Moderate, Weak, and Insufficient. The rules are sections 14–17 of [EVALUATION_CRITERIA.md](EVALUATION_CRITERIA.md). The dashboard shows that name and one line each for Nick, Paul, and Zach on the idea turn, then whether the group fits and whether a customer has asked for it.
 
