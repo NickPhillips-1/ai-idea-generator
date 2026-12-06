@@ -1,4 +1,17 @@
-import { afterEveryRender, ChangeDetectionStrategy, Component, computed, DestroyRef, effect, ElementRef, HostListener, inject, OnInit, signal, viewChild } from '@angular/core';
+import {
+  afterEveryRender,
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  DestroyRef,
+  effect,
+  ElementRef,
+  HostListener,
+  inject,
+  OnInit,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { GradedReading, LabApi, Schemas } from '../../core/api/lab-api.service';
 import { pathState } from '../../core/research/path-state';
 import { SessionApi, SessionView } from '../../core/api/session-api.service';
@@ -8,6 +21,7 @@ import { gradeLines } from './grade-story';
 import { claimItems, readingBlocks } from './reading-blocks';
 
 const NARROW_SCREEN = '(max-width: 48rem)';
+const LOADING_HOLD_MS = 120;
 
 const MODEL_LABELS: Record<string, string> = {
   'gpt-6.2-astra': 'GPT-6.2 Astra',
@@ -59,6 +73,7 @@ export class DashboardPage implements OnInit {
   protected readonly deleteError = signal(false);
   protected readonly pendingDelete = signal<Schemas['IdeaChatSummary'] | null>(null);
   protected readonly openChatId = signal<string | null>(null);
+  protected readonly loadingChat = signal(false);
   protected readonly model = signal('');
   protected readonly models = signal<string[]>([]);
   protected readonly modelMenuOpen = signal(false);
@@ -98,27 +113,65 @@ export class DashboardPage implements OnInit {
   private readonly flights = signal<Record<string, string>>({});
   private readonly composerToken = signal(0);
   private openSerial = 0;
+  private chatLoadTimer: ReturnType<typeof setTimeout> | null = null;
+  private deleteTimer: ReturnType<typeof setTimeout> | null = null;
   private stickToLatest = false;
-  private readonly deleting = new Set<string>();
+  protected readonly deletingId = signal<string | null>(null);
+  protected readonly deletingOpen = computed(
+    () => this.deletingId() !== null && this.deletingId() === this.openChatId(),
+  );
   protected readonly sending = computed(() => this.flights()[this.viewKey()] !== undefined);
   protected readonly pendingPrompt = computed(() => this.flights()[this.viewKey()] ?? '');
   protected readonly turns = computed(() => this.reading()?.turns ?? []);
   protected readonly hasThread = computed(
-    () => this.sending() || this.reading() !== null || this.sendError() !== '' || this.findings().length > 0,
+    () =>
+      this.loadingChat() ||
+      this.sending() ||
+      this.reading() !== null ||
+      this.sendError() !== '' ||
+      this.findings().length > 0,
   );
   protected readonly sidebarOpen = signal(true);
   protected readonly sidebarQuery = signal('');
-  protected readonly questionnaires = [
-    { id: 'paul', name: 'Paul', file: 'Paul_Questionnaire.md' },
-    { id: 'nick', name: 'Nick', file: 'Nick_Questionnaire.md' },
-    { id: 'zach', name: 'Zach', file: 'Zach_Questionnaire.md' },
+  protected readonly questionnaires: LibraryItem[] = [
+    { id: 'paul', name: 'Paul', file: 'Paul_Questionnaire.md', kind: 'questionnaire' },
+    { id: 'nick', name: 'Nick', file: 'Nick_Questionnaire.md', kind: 'questionnaire' },
+    { id: 'zach', name: 'Zach', file: 'Zach_Questionnaire.md', kind: 'questionnaire' },
   ];
+  protected readonly documents: LibraryItem[] = [
+    {
+      id: 'evaluation-criteria',
+      name: 'Evaluation criteria',
+      file: 'EVALUATION_CRITERIA.md',
+      kind: 'document',
+    },
+    {
+      id: 'alignment-finder',
+      name: 'Alignment finder',
+      file: 'Paul_Step_2_Alignment_Finder.md',
+      kind: 'document',
+    },
+    {
+      id: 'research-pipeline',
+      name: 'Research pipeline',
+      file: 'RESEARCH_PIPELINE.md',
+      kind: 'document',
+    },
+  ];
+  protected readonly sourceItems = [...this.questionnaires, ...this.documents];
   protected readonly visibleQuestionnaires = computed(() => {
     const query = this.sidebarQuery().trim().toLowerCase();
     if (!query) {
       return this.questionnaires;
     }
     return this.questionnaires.filter((item) => item.name.toLowerCase().includes(query));
+  });
+  protected readonly visibleDocuments = computed(() => {
+    const query = this.sidebarQuery().trim().toLowerCase();
+    if (!query) {
+      return this.documents;
+    }
+    return this.documents.filter((item) => item.name.toLowerCase().includes(query));
   });
   protected readonly visibleChats = computed(() => {
     const query = this.sidebarQuery().trim().toLowerCase();
@@ -131,7 +184,7 @@ export class DashboardPage implements OnInit {
   protected readonly copies = signal<Record<string, QuestionnaireCopy>>({});
   protected readonly selectedId = signal<string | null>(null);
   protected readonly selected = computed(
-    () => this.questionnaires.find((item) => item.id === this.selectedId()) ?? null,
+    () => this.sourceItems.find((item) => item.id === this.selectedId()) ?? null,
   );
   protected readonly selectedCopy = computed(() => {
     const selected = this.selected();
@@ -146,6 +199,8 @@ export class DashboardPage implements OnInit {
     this.destroyRef.onDestroy(() => {
       this.finishResize();
       this.finishThumbDrag();
+      this.clearChatLoadTimer();
+      this.clearDeleteTimer();
     });
     const placeThumb = () => this.placeThumb();
     window.addEventListener('resize', placeThumb);
@@ -258,7 +313,10 @@ export class DashboardPage implements OnInit {
     const box = thread.getBoundingClientRect();
     canvas.style.setProperty('--rail-top', `${box.top - canvasBox.top}px`);
     canvas.style.setProperty('--rail-height', `${box.height}px`);
-    const height = Math.max(36, Math.round((thread.clientHeight / thread.scrollHeight) * box.height));
+    const height = Math.max(
+      36,
+      Math.round((thread.clientHeight / thread.scrollHeight) * box.height),
+    );
     const travel = Math.max(1, box.height - height);
     const top = Math.min(travel, Math.round((thread.scrollTop / overflow) * travel));
     this.thumbHeight.set(height);
@@ -372,7 +430,8 @@ export class DashboardPage implements OnInit {
       return;
     }
     const now = Date.now();
-    const doubleClick = event.detail > 1 || (this.lastPointerDown !== 0 && now - this.lastPointerDown < 400);
+    const doubleClick =
+      event.detail > 1 || (this.lastPointerDown !== 0 && now - this.lastPointerDown < 400);
     this.lastPointerDown = doubleClick ? 0 : now;
     if (doubleClick) {
       this.finishResize();
@@ -428,9 +487,11 @@ export class DashboardPage implements OnInit {
   protected newChat(): void {
     this.composerToken.update((token) => token + 1);
     this.openSerial += 1;
+    this.clearChatLoadTimer();
     this.draft.set('');
     this.reading.set(null);
     this.sendError.set('');
+    this.loadingChat.set(false);
     this.openChatId.set(null);
     this.pendingDelete.set(null);
     this.sidebarQuery.set('');
@@ -492,7 +553,12 @@ export class DashboardPage implements OnInit {
   }
 
   protected onModelMenuKey(event: KeyboardEvent): void {
-    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp' && event.key !== 'Home' && event.key !== 'End') {
+    if (
+      event.key !== 'ArrowDown' &&
+      event.key !== 'ArrowUp' &&
+      event.key !== 'Home' &&
+      event.key !== 'End'
+    ) {
       return;
     }
     const menu = this.modelMenu()?.nativeElement;
@@ -540,6 +606,7 @@ export class DashboardPage implements OnInit {
     }
     const chatId = this.openChatId();
     const model = this.model().trim();
+    this.loadingChat.set(false);
     this.statusIndex.set(0);
     this.stickToLatest = true;
     this.sendError.set('');
@@ -610,30 +677,63 @@ export class DashboardPage implements OnInit {
 
   protected deleteChat(chat: Schemas['IdeaChatSummary']): void {
     const id = chat.id;
-    if (!id || this.deleting.has(id)) {
+    if (!id || this.deletingId() === id) {
       return;
     }
-    this.deleting.add(id);
+    this.deletingId.set(id);
     this.deleteError.set(false);
+    const started = Date.now();
     this.lab.deleteIdea(id).subscribe({
       next: () => {
-        this.deleting.delete(id);
-        this.chats.update((items) => items.filter((item) => item.id !== id));
-        if (this.pendingDelete()?.id === id) {
-          this.pendingDelete.set(null);
-        }
-        if (this.openChatId() === id) {
-          this.reading.set(null);
-          this.sendError.set('');
-          this.openChatId.set(null);
-        }
-        this.clearFlight(id);
+        this.finishDelete(started, () => {
+          if (this.deletingId() === id) {
+            this.deletingId.set(null);
+          }
+          this.chats.update((items) => items.filter((item) => item.id !== id));
+          if (this.pendingDelete()?.id === id) {
+            this.pendingDelete.set(null);
+          }
+          if (this.openChatId() === id) {
+            this.reading.set(null);
+            this.sendError.set('');
+            this.loadingChat.set(false);
+            this.openChatId.set(null);
+          }
+          this.clearFlight(id);
+        });
       },
       error: () => {
-        this.deleting.delete(id);
-        this.deleteError.set(true);
+        this.finishDelete(started, () => {
+          if (this.deletingId() === id) {
+            this.deletingId.set(null);
+          }
+          this.deleteError.set(true);
+        });
       },
     });
+  }
+
+  private finishDelete(started: number, apply: () => void): void {
+    const wait = Math.max(0, LOADING_HOLD_MS - (Date.now() - started));
+    if (wait === 0) {
+      apply();
+      return;
+    }
+    this.clearDeleteTimer();
+    const timer = setTimeout(() => {
+      if (this.deleteTimer === timer) {
+        this.deleteTimer = null;
+      }
+      apply();
+    }, wait);
+    this.deleteTimer = timer;
+  }
+
+  private clearDeleteTimer(): void {
+    if (this.deleteTimer !== null) {
+      clearTimeout(this.deleteTimer);
+      this.deleteTimer = null;
+    }
   }
 
   protected openChat(id: string | undefined): void {
@@ -643,10 +743,15 @@ export class DashboardPage implements OnInit {
     if (this.pendingDelete()?.id !== id) {
       this.pendingDelete.set(null);
     }
+    this.clearChatLoadTimer();
+    const previousId = this.openChatId();
+    const switching = previousId !== null && previousId !== id;
+    const started = Date.now();
     const serial = ++this.openSerial;
     this.openChatId.set(id);
     this.reading.set(null);
     this.sendError.set('');
+    this.loadingChat.set(true);
     this.draft.set('');
     const field = this.prompt()?.nativeElement;
     if (field) {
@@ -655,22 +760,57 @@ export class DashboardPage implements OnInit {
     }
     this.lab.idea(id).subscribe({
       next: (reading) => {
-        if (serial !== this.openSerial || this.openChatId() !== id) {
-          return;
-        }
-        this.reading.set(reading);
-        this.sendError.set('');
-        if (this.narrow()) {
-          this.closeSidebar();
-        }
+        this.revealOpenedChat(serial, id, started, switching, () => {
+          this.loadingChat.set(false);
+          this.reading.set(reading);
+          this.sendError.set('');
+          if (this.narrow()) {
+            this.closeSidebar();
+          }
+        });
       },
       error: () => {
-        if (serial !== this.openSerial || this.openChatId() !== id) {
-          return;
-        }
-        this.sendError.set('The chat could not be opened.');
+        this.revealOpenedChat(serial, id, started, switching, () => {
+          this.loadingChat.set(false);
+          this.sendError.set('The chat could not be opened.');
+        });
       },
     });
+  }
+
+  private revealOpenedChat(
+    serial: number,
+    id: string,
+    started: number,
+    switching: boolean,
+    apply: () => void,
+  ): void {
+    const wait = switching ? Math.max(0, LOADING_HOLD_MS - (Date.now() - started)) : 0;
+    if (wait === 0) {
+      if (serial !== this.openSerial || this.openChatId() !== id) {
+        return;
+      }
+      apply();
+      return;
+    }
+    this.clearChatLoadTimer();
+    const timer = setTimeout(() => {
+      if (this.chatLoadTimer === timer) {
+        this.chatLoadTimer = null;
+      }
+      if (serial !== this.openSerial || this.openChatId() !== id) {
+        return;
+      }
+      apply();
+    }, wait);
+    this.chatLoadTimer = timer;
+  }
+
+  private clearChatLoadTimer(): void {
+    if (this.chatLoadTimer !== null) {
+      clearTimeout(this.chatLoadTimer);
+      this.chatLoadTimer = null;
+    }
   }
 
   protected selectQuestionnaire(id: string): void {
@@ -678,6 +818,11 @@ export class DashboardPage implements OnInit {
     if (this.narrow()) {
       this.closeSidebar();
     }
+  }
+
+  protected sourceLabel(item: LibraryItem): string {
+    const role = item.kind === 'questionnaire' ? 'questionnaire' : 'document';
+    return `${item.name} ${role}, ${item.file}`;
   }
 
   protected closeQuestionnaire(): void {
@@ -767,8 +912,9 @@ export class DashboardPage implements OnInit {
   }
 
   private loadQuestionnaires(): void {
-    for (const item of this.questionnaires) {
-      void fetch(`/questionaires/${item.file}`)
+    for (const item of this.sourceItems) {
+      const folder = item.kind === 'questionnaire' ? 'questionaires' : 'ai';
+      void fetch(`/${folder}/${item.file}`)
         .then(async (response) => {
           if (!response.ok) {
             return { status: 'missing' as const, text: '' };
@@ -779,11 +925,21 @@ export class DashboardPage implements OnInit {
           this.copies.update((current) => ({ ...current, [item.id]: copy }));
         })
         .catch(() => {
-          this.copies.update((current) => ({ ...current, [item.id]: { status: 'missing', text: '' } }));
+          this.copies.update((current) => ({
+            ...current,
+            [item.id]: { status: 'missing', text: '' },
+          }));
         });
     }
   }
 }
+
+type LibraryItem = {
+  id: string;
+  name: string;
+  file: string;
+  kind: 'questionnaire' | 'document';
+};
 
 type QuestionnaireCopy = { status: 'loading' | 'ready' | 'missing'; text: string };
 

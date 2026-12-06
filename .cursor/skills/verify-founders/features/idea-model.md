@@ -5,6 +5,7 @@ A signed-in founder picks an allowlisted model for the next steer. A later turn 
 ## Sub-features
 
 - The dashboard heading is `What should we build from the questionnaires?` before the first send.
+- The sidebar lists Evaluation criteria, Alignment finder, and Research pipeline under Docs. After the first send, Sources includes `Paul_Step_2_Alignment_Finder.md`, and opening it shows the alignment-finder source.
 - The composer model control groups the ChatGPT allowlist by family. Each row shows that family and its codename on one line, and the control starts on `GPT-6.2 Astra`.
 - The first turn is labeled `Model GPT-6.2 Astra`.
 - That turn shows Grades as the idea name and one line each for Nick, Paul, and Zach. With the fixture reading, the name is `This reading is not proof that a customer`, each of those lines says he has not said he wants this, and a customers line says no customer has asked for it yet. There is no progress bar.

@@ -13,6 +13,7 @@
   --line: #e7e0d6;
   --corner: 0.65rem;
   --panel: #ffffff;
+  --rail: #f9f9f9;
   --panel-line: #ececec;
   --field-line: #e4e4e4;
   --field-line-focus: #c8c8c8;
@@ -45,6 +46,7 @@ html[data-theme='dark'] {
   --surface: #1c1c1c;
   --line: #333333;
   --panel: #1c1c1c;
+  --rail: #1c1c1c;
   --panel-line: #2e2e2e;
   --field-line: #3a3a3a;
   --field-line-focus: #525252;

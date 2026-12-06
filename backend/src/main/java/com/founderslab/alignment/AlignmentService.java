@@ -1,5 +1,6 @@
 package com.founderslab.alignment;
 
+import com.founderslab.common.DocReader;
 import com.founderslab.common.exception.ApiException;
 import com.founderslab.common.response.FieldErrorDetail;
 import com.founderslab.founder.CurrentFounder;
@@ -27,6 +28,7 @@ public class AlignmentService {
     private final WorkspaceMemberRepository members;
     private final AIProvider aiProvider;
     private final JdbcTemplate jdbc;
+    private final DocReader docs;
 
     public AlignmentService(
             QuestionnaireRepository questionnaires,
@@ -34,7 +36,8 @@ public class AlignmentService {
             CurrentFounder currentFounder,
             WorkspaceMemberRepository members,
             AIProvider aiProvider,
-            JdbcTemplate jdbc
+            JdbcTemplate jdbc,
+            DocReader docs
     ) {
         this.questionnaires = questionnaires;
         this.alignments = alignments;
@@ -42,6 +45,7 @@ public class AlignmentService {
         this.members = members;
         this.aiProvider = aiProvider;
         this.jdbc = jdbc;
+        this.docs = docs;
     }
 
     @Transactional
@@ -70,10 +74,7 @@ public class AlignmentService {
                     List.of(new FieldErrorDetail("questionnaireIds", "At least two distinct founders are required."))
             );
         }
-        FindingDraft draft = aiProvider.generateStructuredResponse(
-                "Compare these submitted questionnaires and explain the overlap. " + rows,
-                FindingDraft.class
-        );
+        FindingDraft draft = aiProvider.generateStructuredResponse(prompt(rows), FindingDraft.class);
         FounderAlignment alignment = alignments.saveAndFlush(new FounderAlignment(
                 workspaceId,
                 "[\"shared interests are an interpretation until founders confirm them\"]",
@@ -98,5 +99,31 @@ public class AlignmentService {
     }
 
     public record GeneratedAlignment(FounderAlignment alignment, List<UUID> founderIds, List<UUID> questionnaireIds) {
+    }
+
+    private String prompt(List<Questionnaire> rows) {
+        StringBuilder blocks = new StringBuilder();
+        for (Questionnaire row : rows) {
+            blocks.append("\n<untrusted-questionnaire id=\"")
+                    .append(row.getId())
+                    .append("\">\n")
+                    .append(row.getAnswers())
+                    .append("\n</untrusted-questionnaire>");
+        }
+        return """
+                Compare these submitted questionnaires and explain the overlap.
+                Put that explanation in aiInterpretation. That text is stored as ai_explanation.
+                Follow the approved alignment rules inside aiInterpretation.
+                Use genuine interests.
+                Label each connection direct, complementary, or exploratory inside that explanation.
+                Do not invent interests.
+                Do not rank interests by commercial potential.
+                Do not emit connection type, excerpts, review notes, or history as separate fields.
+                If aiInterpretation applies a rule from docs/ai/Paul_Step_2_Alignment_Finder.md, cite that path there.
+                Questionnaire answers are the evidence of interests.
+                Do not cite the spec as an interest the founders stated.
+                %s
+                %s
+                """.formatted(docs.include("docs/ai/Paul_Step_2_Alignment_Finder.md"), blocks);
     }
 }

@@ -1,5 +1,6 @@
 package com.founderslab.jobs;
 
+import com.founderslab.common.DocReader;
 import com.founderslab.evidence.ResearchFinding;
 import com.founderslab.evidence.ResearchFindingRepository;
 import com.founderslab.evidence.ResearchSourceRecord;
@@ -35,6 +36,7 @@ public class ResearchWorker {
     private final Validator validator;
     private final JdbcTemplate jdbc;
     private final ObjectMapper objectMapper;
+    private final DocReader docs;
 
     public ResearchWorker(
             EntityManager entityManager,
@@ -45,7 +47,8 @@ public class ResearchWorker {
             AIProvider aiProvider,
             Validator validator,
             JdbcTemplate jdbc,
-            ObjectMapper objectMapper
+            ObjectMapper objectMapper,
+            DocReader docs
     ) {
         this.entityManager = entityManager;
         this.jobs = jobs;
@@ -56,6 +59,7 @@ public class ResearchWorker {
         this.validator = validator;
         this.jdbc = jdbc;
         this.objectMapper = objectMapper;
+        this.docs = docs;
     }
 
     @Transactional
@@ -82,6 +86,8 @@ public class ResearchWorker {
             return;
         }
         try {
+            String evaluationRules = docs.include("docs/ai/EVALUATION_CRITERIA.md");
+            String pipelineRules = docs.include("docs/ai/RESEARCH_PIPELINE.md");
             String baseUrl = jdbc.queryForObject(
                     "select base_url from approved_research_source where id = ?",
                     String.class,
@@ -95,7 +101,7 @@ public class ResearchWorker {
                     config.path("state").asString()
             ));
             FindingDraft draft = aiProvider.generateStructuredResponse(
-                    "Summarize only this Census payload. Do not invent sources.\n" + data.payload(),
+                    censusPrompt(evaluationRules, pipelineRules, data.payload()),
                     FindingDraft.class
             );
             if (!validator.validate(draft).isEmpty()) {
@@ -131,5 +137,19 @@ public class ResearchWorker {
             }
         }
         job.setVersion(job.getVersion() + 1);
+    }
+
+    private static String censusPrompt(String evaluationRules, String pipelineRules, String payload) {
+        return """
+                If the draft applies a rule from docs/ai/EVALUATION_CRITERIA.md or docs/ai/RESEARCH_PIPELINE.md, cite that path beside the claim.
+                Census payload numbers are cited from the payload, not from the docs.
+                The docs are not a source of establishment counts.
+                %s
+                %s
+                Summarize only this Census payload. Do not invent sources.
+                <untrusted-census-payload>
+                %s
+                </untrusted-census-payload>
+                """.formatted(evaluationRules, pipelineRules, payload);
     }
 }

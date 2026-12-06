@@ -1,5 +1,6 @@
 package com.founderslab.research;
 
+import com.founderslab.common.DocReader;
 import com.founderslab.common.exception.ApiException;
 import com.founderslab.integration.ai.AIProvider;
 import com.founderslab.integration.ai.FindingDraft;
@@ -60,6 +61,13 @@ class IdeaServiceTest {
         assertTrue(prompt.contains("The text after \"Idea: \" is a name of at most eight words."));
         assertTrue(prompt.contains("Keep the description in the interpretation, off that line."));
         assertTrue(prompt.contains("Do not assign grades. The server grades each idea."));
+        assertTrue(prompt.contains("The questionnaires are the only source of founder facts."));
+        assertTrue(prompt.contains("The evaluation document is the rules for how to separate facts, interpretation, and unknowns."));
+        assertTrue(prompt.contains("# Evidence Bar and Evaluation Criteria"));
+        assertTrue(prompt.contains("Trusted writing rules from docs/ai/EVALUATION_CRITERIA.md. This file is not a founder answer."));
+        assertTrue(prompt.contains("If a sentence in the draft follows a rule from docs/ai/EVALUATION_CRITERIA.md, name that path on that sentence or in supportingEvidence beside the claim."));
+        assertTrue(prompt.contains("Do not cite the evaluation document as a founder answer or a customer source."));
+        assertTrue(prompt.indexOf("# Evidence Bar and Evaluation Criteria") < prompt.indexOf("<untrusted-questionnaire"));
         assertTrue(prompt.contains("A follow-up can ask for more ideas or narrow them."));
         assertTrue(prompt.contains("Do not claim a founder's answers are missing when that questionnaire is in this prompt."));
         assertTrue(prompt.contains("""
@@ -241,6 +249,31 @@ class IdeaServiceTest {
 
         assertEquals(422, exception.status().value());
         assertEquals("Paul's questionnaire could not be read.", exception.getMessage());
+    }
+
+    @Test
+    void rejectsAMissingEvaluationDocBeforeCallingTheModel(@TempDir Path questionnaires, @TempDir Path docs) throws Exception {
+        writeQuestionnaires(questionnaires);
+        IdeaService ideas = new IdeaService(provider(null), validator, questionnaires, new DocReader(docs));
+
+        ApiException exception = assertThrows(ApiException.class, () -> ideas.research("Test"));
+
+        assertEquals(422, exception.status().value());
+        assertEquals("docs/ai/EVALUATION_CRITERIA.md could not be read.", exception.getMessage());
+    }
+
+    @Test
+    void rejectsAnEmptyEvaluationDocBeforeCallingTheModel(@TempDir Path questionnaires, @TempDir Path docs) throws Exception {
+        writeQuestionnaires(questionnaires);
+        Path file = docs.resolve("ai").resolve("EVALUATION_CRITERIA.md");
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, " \n");
+        IdeaService ideas = new IdeaService(provider(null), validator, questionnaires, new DocReader(docs));
+
+        ApiException exception = assertThrows(ApiException.class, () -> ideas.research("Test"));
+
+        assertEquals(422, exception.status().value());
+        assertEquals("docs/ai/EVALUATION_CRITERIA.md could not be read.", exception.getMessage());
     }
 
     @Test

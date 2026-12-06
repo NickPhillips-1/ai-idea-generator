@@ -69,7 +69,7 @@
   overflow: hidden;
   border: 1px solid var(--panel-line);
   border-radius: 1rem;
-  background: var(--panel);
+  background: var(--rail);
   color: var(--ink);
   transition: transform 240ms cubic-bezier(0.2, 0, 0, 1);
 }
@@ -326,6 +326,11 @@
   padding: 0.5rem 0.35rem 0.5rem 0.65rem;
 }
 
+.sidebar-list .confirm.is-deleting .spin {
+  width: 0.9rem;
+  height: 0.9rem;
+}
+
 .sidebar-list .confirm p {
   flex: 1;
   min-width: 0;
@@ -511,13 +516,14 @@
 
 .sources {
   width: 15.5rem;
+  min-width: 0;
   max-height: 100%;
   margin: 0.15rem 0 0;
   padding: 0.65rem 0.4rem 0.45rem;
   overflow: auto;
   border: 1px solid var(--panel-line);
   border-radius: 0.9rem;
-  background: var(--panel);
+  background: var(--rail);
 }
 
 .sources h2 {
@@ -534,7 +540,7 @@
   list-style: none;
 }
 
-.sources button {
+.sources .source-item {
   display: flex;
   align-items: center;
   gap: 0.55rem;
@@ -550,8 +556,8 @@
   cursor: pointer;
 }
 
-.sources button:hover,
-.sources button[aria-pressed='true'] {
+.sources .source-item:hover,
+.sources .source-item[aria-pressed='true'] {
   background: var(--hover);
 }
 
@@ -577,9 +583,11 @@
 
 .stage-body:has(.sources) {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 15.5rem;
+  grid-template-columns: minmax(0, 1fr) auto;
   grid-template-rows: minmax(0, 1fr) auto;
-  justify-content: center;
+  justify-content: flex-start;
+  min-height: 0;
+  overflow: hidden;
   column-gap: 2rem;
   width: min(64rem, 100%);
   margin-inline: auto;
@@ -590,19 +598,25 @@
 .stage-body:has(.sources) .thread {
   grid-column: 1;
   grid-row: 1;
+  flex: 1;
   width: auto;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .stage-body:has(.sources) .sources {
   grid-column: 2;
   grid-row: 1;
   align-self: start;
+  min-height: 0;
+  max-height: 100%;
 }
 
 .stage-body:has(.sources) .prompt-block,
 .sidebar-slot.is-closed + .canvas .stage-body:has(.sources) .prompt-block {
   grid-column: 1;
   grid-row: 2;
+  flex: none;
   width: auto;
   margin: 0;
   padding: 0;
@@ -985,6 +999,10 @@ button.model[aria-expanded='true'] {
   color: inherit;
 }
 
+.chat-loading {
+  padding-top: 2.5rem;
+}
+
 .activity {
   text-align: left;
   animation: status-cycle 3.6s linear infinite;
@@ -1218,20 +1236,35 @@ button.model[aria-expanded='true'] {
 }
 
 @container canvas (max-width: 56rem) {
-  .stage-body:has(.sources) {
+  .sources {
+    display: none;
+  }
+
+  .stage-body:has(.sources),
+  .has-thread .stage-body:has(.sources) {
     display: flex;
     flex-direction: column;
+    justify-content: flex-end;
+    min-height: 0;
+    overflow: hidden;
+    column-gap: 0;
     width: 100%;
+    margin: 0;
     padding-right: 0;
     padding-left: 0;
   }
 
-  .stage-body:has(.sources) .sources {
-    order: -1;
-    flex: none;
-    width: min(46rem, calc(100% - 1.5rem));
-    margin-right: auto;
-    margin-left: auto;
+  .has-thread .stage-body:has(.sources) {
+    padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+  }
+
+  .stage-body:has(.sources) .thread {
+    grid-column: auto;
+    grid-row: auto;
+    flex: 1 1 auto;
+    width: 100%;
+    min-height: 0;
+    overflow-y: auto;
   }
 
   .stage-body:has(.sources) .thread-column,
@@ -1243,6 +1276,9 @@ button.model[aria-expanded='true'] {
 
   .stage-body:has(.sources) .prompt-block,
   .sidebar-slot.is-closed + .canvas .stage-body:has(.sources) .prompt-block {
+    grid-column: auto;
+    grid-row: auto;
+    flex: none;
     width: min(46rem, 100%);
     margin-inline: auto;
     padding-right: max(clamp(0.75rem, 2.5vw, 1.25rem), env(safe-area-inset-right));
@@ -1281,6 +1317,16 @@ button.model[aria-expanded='true'] {
 
   .model-menu {
     right: -0.4rem;
+    max-width: calc(100vw - 2rem);
+  }
+
+  .rotating {
+    text-overflow: ellipsis;
+  }
+
+  .reading .grade-line {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.2rem;
   }
 
   .sidebar-search input {
@@ -1383,6 +1429,81 @@ button.model[aria-expanded='true'] {
 
   .popup-body {
     padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .has-thread .stage-body,
+  .has-thread .stage-body:has(.sources) {
+    position: relative;
+    justify-content: flex-start;
+    padding-bottom: 0;
+  }
+
+  .has-thread .thread,
+  .has-thread .stage-body:has(.sources) .thread {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  .has-thread .thread-column,
+  .has-thread .stage-body:has(.sources) .thread-column,
+  .sidebar-slot.is-closed + .canvas .stage-body:has(.sources) .thread-column {
+    width: 100%;
+    margin: 0;
+    padding: 0.35rem 1rem 11rem;
+    padding-left: max(1rem, env(safe-area-inset-left));
+    padding-right: max(1rem, env(safe-area-inset-right));
+  }
+
+  .user-turn {
+    max-width: min(17.5rem, 76%);
+    margin: 0.45rem 0.2rem 1.1rem auto;
+    padding: 0.62rem 0.95rem;
+    border-radius: 1.5rem;
+  }
+
+  .reading {
+    margin-bottom: 0.35rem;
+  }
+
+  .reading p,
+  .reading li {
+    line-height: 1.65;
+  }
+
+  .has-thread .prompt-block,
+  .has-thread .stage-body:has(.sources) .prompt-block,
+  .sidebar-slot.is-closed + .canvas .stage-body:has(.sources) .prompt-block {
+    position: absolute;
+    z-index: 2;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    flex: none;
+    width: auto;
+    margin: 0;
+    padding: 0.35rem 0.85rem max(0.55rem, env(safe-area-inset-bottom));
+    padding-left: max(0.85rem, env(safe-area-inset-left));
+    padding-right: max(0.85rem, env(safe-area-inset-right));
+  }
+
+  .has-thread .composer {
+    border-radius: 1.6rem;
+  }
+
+  .has-thread .composer-meta {
+    background: var(--paper);
+  }
+}
+
+@media (max-height: 40rem) {
+  .prompt {
+    --prompt-pad-top: 0.65rem;
+  }
+
+  .tools {
+    padding-top: 0.1rem;
+    padding-bottom: 0.4rem;
   }
 }
 
