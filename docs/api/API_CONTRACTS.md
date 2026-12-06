@@ -452,6 +452,29 @@ Turn:
 | `aiInterpretation` | string | The generated business ideas, labeled as generated. Not a verified fact |
 | `unknowns` | string | What the questionnaires do not establish |
 | `model` | string | Required. The allowlisted id stored for that turn |
+| `grades` | array | One entry per generated idea in that turn. Computed when the response is built. Not stored. Not `verification_status`. Does not authorize `ADVANCE` |
+
+Each grade:
+
+| Field | Type | Rule |
+| --- | --- | --- |
+| `idea` | string | The graded name. A line that starts with `Idea:` is one entry. A leading `Generated` label and its dash are dropped, and the name is the first eight words of that line. When the interpretation has no such line, the name is the first eight words of the whole interpretation |
+| `nick` | grade | Fit to Nick's questionnaire |
+| `paul` | grade | Fit to Paul's questionnaire |
+| `zach` | grade | Fit to Zach's questionnaire |
+| `productMarketFit` | grade | Evidence that a specific user wants this. Questionnaire-only chat is `Insufficient` |
+| `forUs` | grade | Fit for Nick, Paul, and Zach together. One founder does not make this `Strong` or `Moderate`. A `Weak` founder band keeps it `Weak` |
+| `market` | grade | Sourced market structure. Questionnaire-only chat is `Insufficient`. This does not change `productMarketFit` |
+
+A founder grade:
+
+| Field | Type | Rule |
+| --- | --- | --- |
+| `band` | string | `Strong`, `Moderate`, `Weak`, or `Insufficient` |
+| `basis` | string | Why that band was chosen |
+| `citations` | string[] | Short excerpts from the questionnaire answers the band used. Empty when the band does not rest on an answer |
+
+`Insufficient` means unknown, not zero. A file with no confirmed answers, including a file that is only the placeholder `Testing`, is `Insufficient`. Zach's file is a real answer. Census establishment counts are not an input to these grades. The idea routes do not call Census. `productMarketFit` stays `Insufficient` on this route because the questionnaires do not show that a customer wants the product. `market` stays `Insufficient` on this route because the chat has no sourced market structure. Questionnaires are not that structure. The model does not choose `band`. `GET /api/v1/ideas` summaries still omit `grades`. Reading a chat returns `422` when a questionnaire file cannot be read, same as generation.
 
 ### `GET /api/v1/ideas`
 
@@ -476,7 +499,7 @@ Summary:
 | `prompt` | string | The first message in the chat |
 | `createdAt` | timestamp | |
 
-The summary does not include `turns`, `factualSummary`, `supportingEvidence`, `aiInterpretation`, or `unknowns`.
+The summary does not include `turns`, `grades`, `factualSummary`, `supportingEvidence`, `aiInterpretation`, or `unknowns`.
 
 ### `GET /api/v1/ideas/{id}`
 

@@ -68,6 +68,8 @@ A questionnaire save does not call `AlignmentService`. The following behavior is
 
 Opportunity decisions follow [EVALUATION_CRITERIA.md](EVALUATION_CRITERIA.md). Commercial viability in that document is a founder judgment against the evidence bar. The weight table in this section does not replace that bar.
 
+The questionnaire grades in [EVALUATION_CRITERIA.md](EVALUATION_CRITERIA.md) sections 15 and 16 are founder-fit bands on a generated idea. Each band asks whether that founder wants the idea, can build it or learn to, and is close to the problem. They are not a commercial score and not a rank by market size. An unknown stays Insufficient, not zero. The bands do not replace the alignment labels in this file and do not authorize ADVANCE.
+
 ## Repository documentation
 Read the live tree and [AGENTS.md](../../AGENTS.md) before changing this spec or the code it describes. Cite the file you used. Do not restate a rule that already lives in another document.
 

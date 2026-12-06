@@ -282,13 +282,63 @@
               <p class="user-turn">{{ turn.prompt }}</p>
               <article class="reading">
                 <h2>Factual summary</h2>
-                <p>{{ turn.factualSummary }}</p>
+                @if (claimItems(turn.factualSummary); as facts) {
+                  <ul>
+                    @for (item of facts; track $index) {
+                      <li>{{ item }}</li>
+                    }
+                  </ul>
+                } @else {
+                  <p>{{ turn.factualSummary }}</p>
+                }
                 <h2>Supporting evidence</h2>
-                <p>{{ turn.supportingEvidence }}</p>
+                @if (claimItems(turn.supportingEvidence); as evidence) {
+                  <ul>
+                    @for (item of evidence; track $index) {
+                      <li>{{ item }}</li>
+                    }
+                  </ul>
+                } @else {
+                  <p>{{ turn.supportingEvidence }}</p>
+                }
                 <h2>AI interpretation</h2>
-                <p>{{ turn.aiInterpretation }}</p>
+                @for (block of readingBlocks(turn.aiInterpretation); track $index) {
+                  @if (block.kind === 'p') {
+                    <p>{{ block.text }}</p>
+                  } @else {
+                    <ul>
+                      @for (item of block.items; track $index) {
+                        <li>{{ item }}</li>
+                      }
+                    </ul>
+                  }
+                }
                 <h2>Unknowns</h2>
-                <p>{{ turn.unknowns }}</p>
+                @if (claimItems(turn.unknowns); as gaps) {
+                  <ul>
+                    @for (item of gaps; track $index) {
+                      <li>{{ item }}</li>
+                    }
+                  </ul>
+                } @else {
+                  <p>{{ turn.unknowns }}</p>
+                }
+                @if (turn.grades?.length) {
+                  <h2>Grades</h2>
+                  @for (item of turn.grades; track $index) {
+                    <section class="grade">
+                      <h3 class="grade-name">{{ item.idea }}</h3>
+                      <dl class="grade-lines">
+                        @for (line of gradeLines(item); track line.label) {
+                          <div class="grade-line" [class.is-close]="line.kind === 'close'">
+                            <dt>{{ line.label }}</dt>
+                            <dd>{{ line.text }}</dd>
+                          </div>
+                        }
+                      </dl>
+                    </section>
+                  }
+                }
                 @if (turn.model) {
                   <p class="turn-model"><span class="sr">Model </span>{{ modelLabel(turn.model) }}</p>
                 }
@@ -377,16 +427,78 @@
           <div class="tools">
             <div class="tools-end">
               @if (models().length > 1) {
-                <select
-                  class="model"
-                  aria-label="Model"
-                  [value]="model()"
-                  (change)="selectModel($event)"
-                >
-                  @for (item of models(); track item) {
-                    <option [value]="item">{{ modelLabel(item) }}</option>
+                <div class="model-picker" (focusout)="onModelFocusOut($event)">
+                  <button
+                    #modelButton
+                    type="button"
+                    class="model"
+                    aria-haspopup="listbox"
+                    [attr.aria-expanded]="modelMenuOpen() ? 'true' : 'false'"
+                    [attr.aria-controls]="modelMenuOpen() ? 'model-menu' : null"
+                    [attr.aria-label]="'Model ' + modelLabel(model())"
+                    (click)="toggleModelMenu($event)"
+                    (keydown)="onModelButtonKey($event)"
+                  >
+                    <span class="model-current">{{ modelLabel(model()) }}</span>
+                    <svg class="model-chevron" viewBox="0 0 16 16" aria-hidden="true">
+                      <path
+                        d="M4 6.2 8 10.2 12 6.2"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.6"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      />
+                    </svg>
+                  </button>
+                  @if (modelMenuOpen()) {
+                    <div
+                      #modelMenu
+                      id="model-menu"
+                      class="model-menu"
+                      role="listbox"
+                      aria-label="Models"
+                      tabindex="-1"
+                      (click)="$event.stopPropagation()"
+                      (keydown)="onModelMenuKey($event)"
+                    >
+                      @for (group of modelGroups(); track group.family) {
+                        <div class="model-group">
+                          @for (item of group.items; track item.id) {
+                            <button
+                              type="button"
+                              class="model-option"
+                              role="option"
+                              tabindex="-1"
+                              [attr.aria-selected]="item.id === model() ? 'true' : 'false'"
+                              [attr.aria-label]="modelLabel(item.id)"
+                              (click)="pickModel(item.id)"
+                            >
+                              @if (group.family) {
+                                <span class="model-family">{{ group.family }}</span>
+                              }
+                              <span class="model-name">{{ item.name }}</span>
+                              <span class="model-mark" aria-hidden="true">
+                                @if (item.id === model()) {
+                                  <svg viewBox="0 0 16 16">
+                                    <path
+                                      d="M3.2 8.3 6.3 11.2 12.8 4.6"
+                                      fill="none"
+                                      stroke="currentColor"
+                                      stroke-width="1.6"
+                                      stroke-linecap="round"
+                                      stroke-linejoin="round"
+                                    />
+                                  </svg>
+                                }
+                              </span>
+                            </button>
+                          }
+                        </div>
+                      }
+                    </div>
                   }
-                </select>
+                </div>
               } @else if (model()) {
                 <p class="model"><span class="sr">Model </span>{{ modelLabel(model()) }}</p>
               }

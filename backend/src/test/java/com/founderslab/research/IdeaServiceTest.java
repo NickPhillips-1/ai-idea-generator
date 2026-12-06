@@ -29,6 +29,16 @@ class IdeaServiceTest {
 
         assertEquals("A test idea.", reading.factualSummary());
         assertEquals("The founder wrote Test.", reading.supportingEvidence());
+        assertEquals(1, reading.grades().size());
+        assertEquals("Insufficient", reading.grades().getFirst().zach().band());
+        assertEquals(
+                "This idea is only broad words, such as software or health. Those words are not a grade.",
+                reading.grades().getFirst().zach().basis()
+        );
+        assertEquals("Insufficient", reading.grades().getFirst().forUs().band());
+        assertEquals("Insufficient", reading.grades().getFirst().market().band());
+        assertEquals("Insufficient", reading.grades().getFirst().productMarketFit().band());
+        assertTrue(reading.grades().getFirst().productMarketFit().basis().contains("The founders still decide."));
     }
 
     @Test
@@ -46,6 +56,10 @@ class IdeaServiceTest {
         assertTrue(prompt.contains("The steer is a constraint or a seed. It is not a fact and not an idea to defend."));
         assertTrue(prompt.contains("Use every founder's questionnaire."));
         assertTrue(prompt.contains("Put the generated business ideas in aiInterpretation and label them as generated."));
+        assertTrue(prompt.contains("Put each idea on its own line in aiInterpretation, starting with \"Idea: \"."));
+        assertTrue(prompt.contains("The text after \"Idea: \" is a name of at most eight words."));
+        assertTrue(prompt.contains("Keep the description in the interpretation, off that line."));
+        assertTrue(prompt.contains("Do not assign grades. The server grades each idea."));
         assertTrue(prompt.contains("A follow-up can ask for more ideas or narrow them."));
         assertTrue(prompt.contains("Do not claim a founder's answers are missing when that questionnaire is in this prompt."));
         assertTrue(prompt.contains("""

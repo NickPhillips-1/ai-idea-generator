@@ -1,9 +1,11 @@
-import { afterEveryRender, ChangeDetectionStrategy, Component, computed, DestroyRef, effect, ElementRef, inject, OnInit, signal, viewChild } from '@angular/core';
-import { LabApi, Schemas } from '../../core/api/lab-api.service';
+import { afterEveryRender, ChangeDetectionStrategy, Component, computed, DestroyRef, effect, ElementRef, HostListener, inject, OnInit, signal, viewChild } from '@angular/core';
+import { GradedReading, LabApi, Schemas } from '../../core/api/lab-api.service';
 import { pathState } from '../../core/research/path-state';
 import { SessionApi, SessionView } from '../../core/api/session-api.service';
 import { Theme } from '../../core/theme';
 import { FindingReview } from '../findings/finding-review';
+import { gradeLines } from './grade-story';
+import { claimItems, readingBlocks } from './reading-blocks';
 
 const NARROW_SCREEN = '(max-width: 48rem)';
 
@@ -51,7 +53,7 @@ export class DashboardPage implements OnInit {
   protected readonly session = signal<SessionView | null>(null);
   protected readonly loadError = signal(false);
   protected readonly findings = signal<Schemas['FindingResponse'][]>([]);
-  protected readonly reading = signal<Schemas['IdeaReading'] | null>(null);
+  protected readonly reading = signal<GradedReading | null>(null);
   protected readonly chats = signal<Schemas['IdeaChatSummary'][]>([]);
   protected readonly chatsError = signal(false);
   protected readonly deleteError = signal(false);
@@ -59,6 +61,26 @@ export class DashboardPage implements OnInit {
   protected readonly openChatId = signal<string | null>(null);
   protected readonly model = signal('');
   protected readonly models = signal<string[]>([]);
+  protected readonly modelMenuOpen = signal(false);
+  private readonly modelButton = viewChild<ElementRef<HTMLButtonElement>>('modelButton');
+  private readonly modelMenu = viewChild<ElementRef<HTMLElement>>('modelMenu');
+  private modelMenuFromKeyboard = false;
+  protected readonly modelGroups = computed(() => {
+    const groups: { family: string; items: { id: string; name: string }[] }[] = [];
+    for (const id of this.models()) {
+      const label = this.modelLabel(id);
+      const split = label.lastIndexOf(' ');
+      const family = split === -1 ? '' : label.slice(0, split);
+      const name = split === -1 ? label : label.slice(split + 1);
+      const current = groups.at(-1);
+      if (current && current.family === family) {
+        current.items.push({ id, name });
+      } else {
+        groups.push({ family, items: [{ id, name }] });
+      }
+    }
+    return groups;
+  });
   protected readonly sendError = signal('');
   protected readonly searchMaxLength = 1000;
   protected readonly draft = signal('');
@@ -158,6 +180,30 @@ export class DashboardPage implements OnInit {
       const observer = new ResizeObserver(() => this.fitComposer(field));
       observer.observe(canvas);
       onCleanup(() => observer.disconnect());
+    });
+    effect(() => {
+      const menu = this.modelMenu()?.nativeElement;
+      const button = this.modelButton()?.nativeElement;
+      if (!menu || !button) {
+        return;
+      }
+      const buttonRect = button.getBoundingClientRect();
+      const spaceBelow = window.innerHeight - buttonRect.bottom - 8;
+      const spaceAbove = buttonRect.top - 8;
+      const openDown = spaceBelow >= menu.scrollHeight || spaceBelow >= spaceAbove;
+      if (openDown) {
+        menu.style.top = 'calc(100% + 0.75rem)';
+        menu.style.bottom = 'auto';
+        menu.style.maxHeight = `${Math.max(spaceBelow, 120)}px`;
+      } else {
+        menu.style.top = 'auto';
+        menu.style.bottom = 'calc(100% + 0.75rem)';
+        menu.style.maxHeight = `${Math.max(spaceAbove, 120)}px`;
+      }
+      menu.classList.add('is-placed');
+      if (this.modelMenuFromKeyboard) {
+        menu.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
+      }
     });
   }
 
@@ -400,6 +446,10 @@ export class DashboardPage implements OnInit {
     }
   }
 
+  protected readonly readingBlocks = readingBlocks;
+  protected readonly claimItems = claimItems;
+  protected readonly gradeLines = gradeLines;
+
   protected modelLabel(id: string | undefined): string {
     if (!id) {
       return '';
@@ -407,9 +457,79 @@ export class DashboardPage implements OnInit {
     return MODEL_LABELS[id] ?? id;
   }
 
-  protected selectModel(event: Event): void {
-    const value = (event.target as HTMLSelectElement).value;
-    this.model.set(value);
+  protected toggleModelMenu(event: Event): void {
+    event.stopPropagation();
+    this.modelMenuFromKeyboard = false;
+    this.modelMenuOpen.update((open) => !open);
+  }
+
+  protected onModelButtonKey(event: KeyboardEvent): void {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') {
+      return;
+    }
+    event.preventDefault();
+    this.modelMenuFromKeyboard = true;
+    if (!this.modelMenuOpen()) {
+      this.modelMenuOpen.set(true);
+      return;
+    }
+    this.modelMenu()?.nativeElement.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
+  }
+
+  protected pickModel(id: string): void {
+    this.model.set(id);
+    this.modelMenuOpen.set(false);
+    this.modelButton()?.nativeElement.focus();
+  }
+
+  protected onModelFocusOut(event: FocusEvent): void {
+    const next = event.relatedTarget;
+    const picker = event.currentTarget;
+    if (picker instanceof Node && next instanceof Node && picker.contains(next)) {
+      return;
+    }
+    this.modelMenuOpen.set(false);
+  }
+
+  protected onModelMenuKey(event: KeyboardEvent): void {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp' && event.key !== 'Home' && event.key !== 'End') {
+      return;
+    }
+    const menu = this.modelMenu()?.nativeElement;
+    if (!menu) {
+      return;
+    }
+    const options = [...menu.querySelectorAll<HTMLElement>('[role="option"]')];
+    if (options.length === 0) {
+      return;
+    }
+    event.preventDefault();
+    const current = options.indexOf(document.activeElement as HTMLElement);
+    if (event.key === 'Home') {
+      options[0].focus();
+      return;
+    }
+    if (event.key === 'End') {
+      options[options.length - 1].focus();
+      return;
+    }
+    const delta = event.key === 'ArrowDown' ? 1 : -1;
+    const next = current === -1 ? 0 : (current + delta + options.length) % options.length;
+    options[next].focus();
+  }
+
+  @HostListener('document:click')
+  protected closeModelMenu(): void {
+    this.modelMenuOpen.set(false);
+  }
+
+  @HostListener('document:keydown.escape')
+  protected closeModelMenuOnEscape(): void {
+    if (!this.modelMenuOpen()) {
+      return;
+    }
+    this.modelMenuOpen.set(false);
+    this.modelButton()?.nativeElement.focus();
   }
 
   protected send(): void {

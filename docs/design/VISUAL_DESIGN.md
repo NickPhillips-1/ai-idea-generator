@@ -72,7 +72,7 @@ A display webfont, a sans-serif UI face, and a third size for section headings. 
 
 Purple-to-blue gradients, violet mesh backgrounds, glass panels, and glow. Those treatments decorate a generated-idea product. This product is a record of what a source said, what the model added, and what is still unknown. Flat paper and ink keep a Census count from looking like a recommendation.
 
-Per-layer theme colors, confidence meters, and score bars. [EVALUATION_CRITERIA.md](../ai/EVALUATION_CRITERIA.md) forbids treating a model score as `verification_status`. A bar or a green badge would show that score in visual form.
+Per-layer theme colors, confidence meters, and score bars. [EVALUATION_CRITERIA.md](../ai/EVALUATION_CRITERIA.md) forbids treating a model score as `verification_status`. A bar or a green badge would show that score in visual form. A generated idea may show founder-fit and product-market fit as the words Strong, Moderate, Weak, or Insufficient. Those words are not a meter and not `verification_status`.
 
 Dark mode. A second palette would double the tokens before the five above are the only colors in the stylesheets.
 
